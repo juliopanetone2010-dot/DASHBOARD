@@ -75,12 +75,12 @@ async function fetchCampaignUrls(adAccountId: string, token: string): Promise<Ma
 
 // Por hora no fuso da conta (as contas ficam em America/Los_Angeles por causa do imposto), para remontar o dia no fuso
 // do GAM (Brasília). Sem isso o dia da Meta fecha 4–5 h depois do dia do GAM e o ROI diário fica torto.
-async function fetchInsights(adAccountId: string, token: string, since: string, until: string): Promise<InsightRow[]> {
+async function fetchInsights(adAccountId: string, token: string, since: string, until: string, hourly = true): Promise<InsightRow[]> {
   const params = new URLSearchParams({
     level: "ad",
     time_increment: "1",
     time_range: JSON.stringify({ since, until }),
-    breakdowns: "hourly_stats_aggregated_by_advertiser_time_zone",
+    ...(hourly ? { breakdowns: "hourly_stats_aggregated_by_advertiser_time_zone" } : {}),
     fields: "campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,spend,impressions,inline_link_clicks,actions,conversions,results",
     limit: "500",
     access_token: token,
@@ -188,6 +188,33 @@ Deno.serve(async (req) => {
           } catch (e) { lastErr = e; }
         }
         if (!rows) throw lastErr;
+        // 15/11/2026: a quebra por hora da Meta chega atrasada (no dia corrente e às vezes no anterior). O gasto do dia
+        // inteiro (sem quebra) já vem completo. A diferença entre os dois vai para a hora atual da conta (dia de hoje)
+        // ou para as 23 h (dias passados), para o painel não mostrar gasto 0 com a campanha gastando.
+        try {
+          let daily: InsightRow[] = [];
+          for (const t of tokens) {
+            try { daily = await fetchInsights(acc.ad_account_id, t,
+              ymd(new Date(since.getTime() - 86_400_000)), ymd(new Date(until.getTime() + 86_400_000)), false); break; } catch { /* próximo token */ }
+          }
+          const soma = new Map<string, { s: number; i: number; c: number }>();
+          for (const r of rows) {
+            const k = `${r.ad_id}|${r.date_start}`; const o = soma.get(k) ?? { s: 0, i: 0, c: 0 };
+            o.s += Number(r.spend ?? 0); o.i += Number(r.impressions ?? 0); o.c += Number(r.inline_link_clicks ?? 0); soma.set(k, o);
+          }
+          const agoraConta = new Date(Date.now() + tzOffsetMin(accountTz, Date.now()) * 60_000);
+          const hojeConta = ymd(agoraConta); const horaConta = agoraConta.getUTCHours();
+          for (const d of daily) {
+            const o = soma.get(`${d.ad_id}|${d.date_start}`) ?? { s: 0, i: 0, c: 0 };
+            const falta = Number(d.spend ?? 0) - o.s;
+            if (falta < 0.01) continue;
+            const h = d.date_start === hojeConta ? horaConta : 23;
+            rows.push({ ...d, actions: [], conversions: [], results: [], spend: falta.toFixed(2),
+              impressions: String(Math.max(0, Number(d.impressions ?? 0) - o.i)),
+              inline_link_clicks: String(Math.max(0, Number(d.inline_link_clicks ?? 0) - o.c)),
+              hourly_stats_aggregated_by_advertiser_time_zone: `${String(h).padStart(2, "0")}:00:00 - ${String(h).padStart(2, "0")}:59:59` });
+          }
+        } catch (e) { console.log("complemento diário falhou", acc.ad_account_id, e instanceof Error ? e.message : e); }
         const hourly = rows.map((r) => ({
           user_id: acc.user_id,
           ad_account_id: acc.ad_account_id,
