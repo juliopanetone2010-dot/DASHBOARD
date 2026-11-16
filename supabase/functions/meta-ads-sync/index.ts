@@ -197,22 +197,36 @@ Deno.serve(async (req) => {
             try { daily = await fetchInsights(acc.ad_account_id, t,
               ymd(new Date(since.getTime() - 86_400_000)), ymd(new Date(until.getTime() + 86_400_000)), false); break; } catch { /* próximo token */ }
           }
-          const soma = new Map<string, { s: number; i: number; c: number }>();
+          // 16/11/2026: a diferença é espalhada pelas horas do dia (na proporção do gasto por hora que já veio, ou por igual
+          // quando não veio nenhuma hora). Antes ia toda para as 23 h da conta, que em Los Angeles = 4 h do dia SEGUINTE em
+          // Brasília: o dia passado ficava com gasto 0 e o gasto aparecia no dia de hoje (Ligado Shein US 15/11 → 16/11).
+          const soma = new Map<string, { s: number; i: number; c: number; h: number[] }>();
           for (const r of rows) {
-            const k = `${r.ad_id}|${r.date_start}`; const o = soma.get(k) ?? { s: 0, i: 0, c: 0 };
-            o.s += Number(r.spend ?? 0); o.i += Number(r.impressions ?? 0); o.c += Number(r.inline_link_clicks ?? 0); soma.set(k, o);
+            const k = `${r.ad_id}|${r.date_start}`; const o = soma.get(k) ?? { s: 0, i: 0, c: 0, h: new Array(24).fill(0) };
+            o.s += Number(r.spend ?? 0); o.i += Number(r.impressions ?? 0); o.c += Number(r.inline_link_clicks ?? 0);
+            o.h[Number((r.hourly_stats_aggregated_by_advertiser_time_zone ?? "00").slice(0, 2))] += Number(r.spend ?? 0); soma.set(k, o);
           }
           const agoraConta = new Date(Date.now() + tzOffsetMin(accountTz, Date.now()) * 60_000);
           const hojeConta = ymd(agoraConta); const horaConta = agoraConta.getUTCHours();
           for (const d of daily) {
-            const o = soma.get(`${d.ad_id}|${d.date_start}`) ?? { s: 0, i: 0, c: 0 };
+            const o = soma.get(`${d.ad_id}|${d.date_start}`) ?? { s: 0, i: 0, c: 0, h: new Array(24).fill(0) };
             const falta = Number(d.spend ?? 0) - o.s;
             if (falta < 0.01) continue;
-            const h = d.date_start === hojeConta ? horaConta : 23;
-            rows.push({ ...d, actions: [], conversions: [], results: [], spend: falta.toFixed(2),
-              impressions: String(Math.max(0, Number(d.impressions ?? 0) - o.i)),
-              inline_link_clicks: String(Math.max(0, Number(d.inline_link_clicks ?? 0) - o.c)),
-              hourly_stats_aggregated_by_advertiser_time_zone: `${String(h).padStart(2, "0")}:00:00 - ${String(h).padStart(2, "0")}:59:59` });
+            const ultima = d.date_start === hojeConta ? horaConta : 23;
+            const horas = Array.from({ length: ultima + 1 }, (_, i) => i);
+            const base = horas.reduce((a, h) => a + o.h[h], 0);
+            const peso = (h: number) => (base > 0 ? o.h[h] / base : 1 / horas.length);
+            const fi = Math.max(0, Number(d.impressions ?? 0) - o.i), fc = Math.max(0, Number(d.inline_link_clicks ?? 0) - o.c);
+            let gi = 0, gc = 0;
+            for (const h of horas) {
+              const w = peso(h); if (w <= 0) continue;
+              const last = h === horas[horas.length - 1] || horas.slice(horas.indexOf(h) + 1).every((x) => peso(x) <= 0);
+              const im = last ? fi - gi : Math.round(fi * w), cl = last ? fc - gc : Math.round(fc * w);
+              gi += im; gc += cl;
+              rows.push({ ...d, actions: [], conversions: [], results: [], spend: String(falta * w),
+                impressions: String(Math.max(0, im)), inline_link_clicks: String(Math.max(0, cl)),
+                hourly_stats_aggregated_by_advertiser_time_zone: `${String(h).padStart(2, "0")}:00:00 - ${String(h).padStart(2, "0")}:59:59` });
+            }
           }
         } catch (e) { console.log("complemento diário falhou", acc.ad_account_id, e instanceof Error ? e.message : e); }
         const hourly = rows.map((r) => ({
