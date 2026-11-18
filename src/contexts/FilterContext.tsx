@@ -55,7 +55,9 @@ export function FilterProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === SITE_STORAGE_KEY && e.newValue && e.newValue !== filters.siteId) {
-        setFiltersRaw((prev) => ({ ...prev, siteId: e.newValue! }));
+        // Site trocado em outra aba: as contas do site antigo não valem mais (com site
+        // escolhido, as contas dele são derivadas dos vínculos no carregamento).
+        setFiltersRaw((prev) => ({ ...prev, siteId: e.newValue!, googleAccountIds: [] }));
         setVersion((v) => v + 1);
       }
     };

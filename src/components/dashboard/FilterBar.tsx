@@ -108,14 +108,16 @@ export function FilterBar({ filters, onChange, googleAccounts, sites, campaigns,
   };
 
   const handleSiteChange = (v: string) => {
-    // Ao trocar site, remove contas que não estão vinculadas a ele
+    // Mesmo comportamento do seletor global do topo: "Todos os sites" limpa o filtro de
+    // contas e um site seleciona TODAS as contas vinculadas a ele. Antes, o "Todos" mantinha
+    // as contas do site anterior (e mostrava só elas), e trocar para um site que divide conta
+    // com o anterior (ex.: FR Diario → DiarioVagas) deixava só a conta em comum.
     if (v === "all") {
-      onChange({ ...filters, siteId: v });
+      onChange({ ...filters, siteId: v, googleAccountIds: [] });
       return;
     }
-    const linked = new Set(links.filter((l) => l.site_id === v).map((l) => l.google_account_id));
-    const nextAccounts = filters.googleAccountIds.filter((id) => linked.has(id));
-    onChange({ ...filters, siteId: v, googleAccountIds: nextAccounts });
+    const linked = links.filter((l) => l.site_id === v).map((l) => l.google_account_id);
+    onChange({ ...filters, siteId: v, googleAccountIds: linked });
   };
 
   const isDirty =
