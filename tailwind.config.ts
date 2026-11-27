@@ -19,6 +19,12 @@ export default {
       },
       colors: {
         hero: "hsl(var(--hero))",
+        raised: "hsl(var(--raised))",
+        track: "hsl(var(--track))",
+        slate: "hsl(var(--slate))",
+        bar: "hsl(var(--bar))",
+        "bar-sel": "hsl(var(--bar-sel))",
+        lime: "hsl(var(--lime))",
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",

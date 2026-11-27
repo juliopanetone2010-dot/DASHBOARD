@@ -39,7 +39,7 @@ export function MetaRoiCard({ roi }: { roi: number }) {
   const gap = goal - roi;
 
   return (
-    <div className="rounded-[22px] border border-border bg-card shadow-soft p-5 flex flex-col gap-4">
+    <div className="rounded-[22px] bg-card shadow-soft px-[22px] py-5 flex flex-col gap-4 h-full">
       <div className="flex items-center justify-between gap-2">
         <h2 className="font-display text-xl font-bold tracking-tight">Meta de ROI</h2>
         <div className="inline-flex items-center gap-1 rounded-full bg-secondary p-1 text-xs">

@@ -39,7 +39,7 @@ function SegmentTable({ rows, withImpressions }: { rows: SegmentRow[]; withImpre
     return <p className="text-sm text-muted-foreground text-center py-10">Sem dados para este segmento.</p>;
   }
   return (
-    <div className="rounded-[22px] border border-border bg-card shadow-soft overflow-hidden">
+    <div className="overflow-hidden border-t border-border">
       <div className="overflow-x-auto">
         <Table>
           <TableHeader>
@@ -163,7 +163,7 @@ export function SegmentTabs({
 
   return (
     <Tabs defaultValue="overview">
-      <TabsList>
+      <TabsList className="mx-[22px] max-w-[calc(100%-44px)]">
         <TabsTrigger value="overview">Visão geral</TabsTrigger>
         <TabsTrigger value="account">Por conta Ads</TabsTrigger>
         <TabsTrigger value="site">Por site</TabsTrigger>

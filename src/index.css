@@ -47,6 +47,12 @@
     --ring: 151 78% 27%;
 
     --hero: 160 61% 15%;
+    --raised: 100 18% 97%;
+    --track: 120 13% 92%;
+    --slate: 211 16% 45%;
+    --bar: 145 35% 43%;
+    --bar-sel: 154 78% 17%;
+    --lime: 96 72% 67%;
 
     --radius: 0.875rem;
 
@@ -99,6 +105,12 @@
     --input: 148 13% 42%;
     --ring: 150 48% 48%;
     --hero: 156 49% 17%;
+    --raised: 154 29% 13%;
+    --track: 151 29% 12%;
+    --slate: 209 12% 60%;
+    --bar: 146 42% 40%;
+    --bar-sel: 96 72% 67%;
+    --lime: 96 72% 67%;
     --gradient-primary: linear-gradient(hsl(156 49% 17%), hsl(156 49% 17%));
     --gradient-success: linear-gradient(hsl(154 69% 30%), hsl(154 69% 30%));
     --gradient-danger: linear-gradient(hsl(6 63% 40%), hsl(6 63% 40%));

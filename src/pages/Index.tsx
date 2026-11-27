@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   BarChart3, DollarSign, Plus, RefreshCw, TrendingDown,
-  TrendingUp, Wallet, Settings, Plug, LayoutDashboard, MapPin, Repeat, Globe, Bot, Sparkles, CalendarDays, Rocket, History, UserCog, Menu, Facebook,
+  TrendingUp, Wallet, Settings, Plug, LayoutDashboard, MapPin, Repeat, Globe, Bot, Sparkles, CalendarDays, Rocket, History, UserCog, Menu, Facebook, Check, ChevronDown,
 } from "lucide-react";
 import { useCurrentRole } from "@/hooks/useCurrentRole";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,9 @@ import { MetaRoiCard } from "@/components/dashboard/MetaRoiCard";
 import { CampaignsTable } from "@/components/dashboard/CampaignsTable";
 import { RulesPanel } from "@/components/dashboard/RulesPanel";
 import { IntegrationsPanel } from "@/components/dashboard/IntegrationsPanel";
-import { FilterBar, presetFromRange, type DashboardFilters } from "@/components/dashboard/FilterBar";
+import { FilterBar, presetFromRange, DATE_PRESETS, type DashboardFilters } from "@/components/dashboard/FilterBar";
+import { TopBar } from "@/components/dashboard/TopBar";
+import { KpiCard, MiniStrip } from "@/components/dashboard/KpiCard";
 import { GlobalSiteSelector } from "@/components/dashboard/GlobalSiteSelector";
 import { FilterProvider, useDashboardFilters } from "@/contexts/FilterContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -67,6 +69,7 @@ const IndexInner = () => {
   const [evaluating, setEvaluating] = useState(false);
   const { filters, setFilters, range } = useDashboardFilters();
   const [showDebug, setShowDebug] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
   const allSites = useAllSitesOnboarding(!!user);
   const selectedSite = filters.siteId !== "all"
     ? data.sites.find((s) => s.id === filters.siteId)
@@ -383,6 +386,35 @@ const IndexInner = () => {
         }
       }
       return { byCurrency, impressions, bySite };
+    },
+    enabled: canUseRealGamTotals,
+    staleTime: 30_000,
+    refetchInterval: 5 * 60_000,
+  });
+  // Receita GAM por DIA (para a "Dinâmica" e as linhas Ontem / 7 dias / 30 dias dos cartões).
+  // Janela: últimos 30 dias (BRT) somados ao período escolhido.
+  const brtToday = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+  const brtDaysAgo = (n: number) => new Date(Date.parse(`${brtToday}T12:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
+  const dailyWindow = {
+    from: range.from && range.from < brtDaysAgo(29) ? range.from : brtDaysAgo(29),
+    to: range.to && range.to > brtToday ? range.to : brtToday,
+  };
+  const dailyGamQuery = useQuery({
+    queryKey: ["site-real-revenue-daily", filters.siteId, dailyWindow.from, dailyWindow.to],
+    queryFn: async () => {
+      const rows = await fetchAllRows<any>(() => {
+        let q = supabase.from("site_metrics_daily")
+          .select("id, date, revenue_native, currency, site_id")
+          .gte("date", dailyWindow.from).lte("date", dailyWindow.to);
+        if (filters.siteId !== "all") q = q.eq("site_id", filters.siteId);
+        return q.order("date", { ascending: true }).order("id", { ascending: true });
+      });
+      return (rows as any[]).map((r) => ({
+        date: String(r.date).slice(0, 10),
+        revenue: Number(r.revenue_native ?? 0),
+        currency: String(r.currency || "USD").toUpperCase(),
+        siteId: String(r.site_id ?? ""),
+      }));
     },
     enabled: canUseRealGamTotals,
     staleTime: 30_000,
@@ -727,9 +759,9 @@ const IndexInner = () => {
     };
 
     const metricsRaw = data.metrics.filter(
-      (m) => matchCampaign(m.campaign_id, m.google_account_id) && inDateRange(m.date),
+      (m) => matchCampaign(m.campaign_id, m.google_account_id),
     );
-    const metrics: DailyMetric[] = metricsRaw.map((m) => {
+    const metricsAllDates: DailyMetric[] = metricsRaw.map((m) => {
       const f = campaignShare(m.campaign_id);
       if (f === 1) return m;
       return {
@@ -742,6 +774,7 @@ const IndexInner = () => {
         impressions: Math.round(Number(m.impressions) * f),
       };
     });
+    const metrics = metricsAllDates.filter((m) => inDateRange(m.date));
 
     const placements: Placement[] = data.placements.filter((p) => {
       const cidOk = filters.campaignId === "all" || p.campaign_id === filters.campaignId;
@@ -750,7 +783,7 @@ const IndexInner = () => {
       return cidOk && siteOk && inDateRange(p.date);
     });
 
-    return { campaigns, metrics, placements };
+    return { campaigns, metrics, metricsAllDates, placements };
   }, [data.campaigns, data.metrics, data.placements, data.links, data.sites, data.campaignSite, filters, siteShareQuery.data]);
 
   const engine = useMemo(() => {
@@ -963,6 +996,54 @@ const IndexInner = () => {
     ? (attributedRevenueNetDisplay / realGamRevenueNetDisplay) * 100
     : 0;
 
+  // Série diária em BRL: receita líquida (GAM real por site, ou atribuída quando não há GAM/filtro restritivo) e gasto.
+  const dailySeries = useMemo(() => {
+    const map = new Map<string, { revenue: number; spend: number; attributed: number }>();
+    const get = (d: string) => {
+      let v = map.get(d);
+      if (!v) { v = { revenue: 0, spend: 0, attributed: 0 }; map.set(d, v); }
+      return v;
+    };
+    const fallbackFactor = netFactorFor(filters.siteId !== "all" ? revSharePctBySite.get(filters.siteId) : undefined);
+    for (const m of filtered.metricsAllDates) {
+      const v = get(m.date);
+      const spend = Number(m.spend) || 0;
+      v.spend += spend;
+      // m.profit = receita bruta (BRL) − gasto
+      v.attributed += (Number(m.profit) + spend) * fallbackFactor;
+    }
+    const gam = dailyGamQuery.data;
+    const hasGam = canUseRealGamTotals && !!gam && gam.length > 0;
+    if (hasGam) {
+      for (const r of gam!) {
+        const grossBrl = r.currency === "BRL" ? r.revenue : r.revenue * usdBrl;
+        get(r.date).revenue += grossBrl * netFactorFor(revSharePctBySite.get(r.siteId));
+      }
+    }
+    const out = new Map<string, { revenue: number; spend: number }>();
+    for (const [d, v] of map) out.set(d, { revenue: hasGam ? v.revenue : v.attributed, spend: v.spend });
+    return out;
+  }, [filtered.metricsAllDates, dailyGamQuery.data, canUseRealGamTotals, usdBrl, revSharePctBySite, filters.siteId]);
+
+  const sumDays = (from: string, to: string) => {
+    let revenue = 0, spend = 0;
+    for (const [d, v] of dailySeries) if (d >= from && d <= to) { revenue += v.revenue; spend += v.spend; }
+    const profit = revenue - spend;
+    return { revenue, spend, profit, roi: spend > 0 ? (profit / spend) * 100 : 0, has: revenue > 0 || spend > 0 };
+  };
+  const dayYesterday = sumDays(brtDaysAgo(1), brtDaysAgo(1));
+  const day7 = sumDays(brtDaysAgo(7), brtDaysAgo(1));
+  const day30 = sumDays(brtDaysAgo(30), brtDaysAgo(1));
+
+  const dinamicaDays = useMemo(() => {
+    const from = filters.fromDate || brtDaysAgo(29);
+    const to = filters.toDate || brtToday;
+    const days: Array<{ date: string; revenue: number; spend: number }> = [];
+    for (const [date, v] of dailySeries) if (date >= from && date <= to) days.push({ date, ...v });
+    return days;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dailySeries, filters.fromDate, filters.toDate, brtToday]);
+
   const TABS: Array<{ value: string; label: string; icon: typeof BarChart3 }> = [
     { value: "dashboard", label: "Dashboard", icon: LayoutDashboard },
     { value: "calendar", label: "Calendário", icon: CalendarDays },
@@ -1024,13 +1105,30 @@ const IndexInner = () => {
               <span className={cn("h-2 w-2 rounded-full", allSites.processingCount > 0 ? "bg-warning animate-pulse" : "bg-success")} />
               {allSites.processingCount > 0 ? `Sincronizando ${allSites.processingCount} sites` : "Dados atualizados"}
             </p>
+            <p className="flex items-center justify-between gap-2">
+              <span className="text-muted-foreground">Dólar</span>
+              <span className="font-display font-semibold tabular-nums">R$ {usdBrl.toFixed(4).replace(".", ",")}</span>
+            </p>
+            <button
+              type="button"
+              onClick={() => void allSites.syncAll(true, range)}
+              disabled={!allSites.totalCount || allSites.processingCount > 0}
+              className="mt-1 h-9 w-full rounded-full bg-card text-[13px] font-semibold disabled:opacity-60"
+            >
+              Sincronizar todos os sites
+            </button>
+            {currentRole?.isSuperAdmin && (
+              <Link to="/admin/users" className="flex h-9 w-full items-center justify-center gap-2 rounded-full text-[13px] font-semibold hover:bg-card">
+                <UserCog className="h-4 w-4" /> Admins
+              </Link>
+            )}
           </div>
         </div>
       </aside>
       <div className="min-w-0 flex-1">
-      <header className="border-b border-border bg-card/80 backdrop-blur-sm sticky top-0 z-20">
-        <div className="w-full max-w-[3440px] mx-auto px-3 sm:px-4 lg:px-6 py-3 md:py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+      <header className="border-b border-border bg-card/80 backdrop-blur-sm sticky top-0 z-20 md:static md:border-0 md:bg-transparent md:backdrop-blur-none">
+        <div className="w-full max-w-[3440px] mx-auto px-3 sm:px-4 lg:px-6 py-3 md:pt-5 md:pb-0 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 md:hidden">
             {/* Mobile hamburger */}
             <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
               <SheetTrigger asChild>
@@ -1158,48 +1256,42 @@ const IndexInner = () => {
               <RefreshCw className={syncing || evaluating || allSites.processingCount > 0 ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
             </Button>
           </div>
-          {/* Desktop actions */}
-          <div className="flex items-center gap-2 ml-auto">
-            <div className="hidden lg:block">
-              <GlobalSiteSelector
-                sites={data.sites}
-                links={data.links}
-                onChange={(siteId) => {
-                  const linked = siteId === "all"
-                    ? []
-                    : data.links.filter((l) => l.site_id === siteId).map((l) => l.google_account_id);
-                  handleFilterChange({ ...filters, siteId, googleAccountIds: linked });
-                }}
-              />
-            </div>
-            
-            <Button
-              variant="default"
-              size="sm"
-              onClick={() => {
+          {/* Desktop: topo do canvas (resumo, site, período, Atualizar Gastos) */}
+          <div className="hidden md:block w-full">
+            <TopBar
+              summary={(() => {
+                const p = presetFromRange(filters.fromDate, filters.toDate);
+                const label = p === "today" ? "hoje" : p === "yesterday" ? "ontem" : "no período";
+                return {
+                  label,
+                  revenue: fmtCurrency(realGamRevenueNetBrl > 0 ? realGamRevenueNetBrl : totals.profit + totals.spend),
+                  spend: fmtCurrency(totals.spend),
+                  roi: fmtPercent(totals.roi),
+                  roiValue: totals.roi,
+                };
+              })()}
+              sites={data.sites}
+              siteId={filters.siteId}
+              onSite={(siteId) => {
+                const linked = siteId === "all"
+                  ? []
+                  : data.links.filter((l) => l.site_id === siteId).map((l) => l.google_account_id);
+                handleFilterChange({ ...filters, siteId, googleAccountIds: linked });
+              }}
+              activePreset={presetFromRange(filters.fromDate, filters.toDate)}
+              onPreset={(key) => {
+                const preset = DATE_PRESETS.find((p) => p.key === key);
+                if (!preset) return;
+                const r = preset.range();
+                handleFilterChange({ ...filters, fromDate: r.from, toDate: r.to });
+              }}
+              onRefresh={() => {
                 handleRefresh();
                 void allSites.syncAll(true, range);
               }}
-              disabled={syncing || allSites.processingCount > 0}
-              className="gap-2 bg-primary text-primary-foreground hover:bg-primary/90 shadow-lg h-10 px-4 font-bold border-none"
-            >
-              <RefreshCw className={syncing || allSites.processingCount > 0 ? "h-5 w-5 animate-spin" : "h-5 w-5"} />
-              <span className="hidden sm:inline">
-                {syncing || allSites.processingCount > 0 ? "Sincronizando..." : "Atualizar Gastos"}
-              </span>
-              <span className="sm:hidden text-[12px]">Atualizar</span>
-              {allSites.processingCount > 0 && (
-                <Badge variant="secondary" className="ml-1 h-5 px-1.5 text-[11px] bg-white/20 text-white">
-                  {allSites.processingCount}
-                </Badge>
-              )}
-            </Button>
-
-            {currentRole?.isSuperAdmin && (
-              <Button variant="outline" size="sm" asChild className="hidden md:flex gap-2 h-9" title="Gerenciar usuários">
-                <Link to="/admin/users"><UserCog className="h-4 w-4" /> Admins</Link>
-              </Button>
-            )}
+              busy={syncing || allSites.processingCount > 0}
+              busyCount={allSites.processingCount}
+            />
           </div>
           {/* Mobile: global site selector below title */}
           <div className="md:hidden">
@@ -1219,6 +1311,9 @@ const IndexInner = () => {
 
 
       <main className="w-full max-w-[3440px] mx-auto px-2 sm:px-4 lg:px-6 py-2 md:py-5 space-y-4 md:space-y-6 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
+        {activeTab !== "dashboard" && (
+          <h1 className="hidden md:block font-display text-[34px] font-bold tracking-tight leading-tight">{activeTabMeta.label}</h1>
+        )}
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           {/* Abas: no desktop o menu lateral faz esse papel; no celular, o menu do hambúrguer */}
           <div className="hidden">
@@ -1234,29 +1329,8 @@ const IndexInner = () => {
           </TabsList>
           </div>
 
-          <TabsContent value="dashboard" className="space-y-6 mt-6">
+          <TabsContent value="dashboard" className="space-y-[18px] mt-4 md:mt-2">
             <DashboardErrorBoundary tabName="Dashboard">
-            <div>
-              <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight">Visão geral</h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Google Ads → Ad Manager · {selectedSite?.name ?? "Todos os sites"} ·{" "}
-                {(() => {
-                  const br = (d: string) => d.slice(0, 10).split("-").reverse().join("/");
-                  if (!filters.fromDate && !filters.toDate) return "Todo o período";
-                  if (filters.fromDate && (!filters.toDate || filters.toDate === filters.fromDate)) return br(filters.fromDate);
-                  return `${filters.fromDate ? br(filters.fromDate) : "início"} a ${filters.toDate ? br(filters.toDate) : "hoje"}`;
-                })()}
-              </p>
-            </div>
-            <FilterBar
-              filters={filters}
-              onChange={handleFilterChange}
-              googleAccounts={data.googleAccounts}
-              sites={data.sites}
-              campaigns={data.campaigns}
-              links={data.links}
-            />
-
             {(() => {
               const fmtFresh = (iso: string | null) => {
                 if (!iso) return "—";
@@ -1266,103 +1340,89 @@ const IndexInner = () => {
                   ? `hoje ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`
                   : d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
               };
+              const br = (d: string) => d.slice(0, 10).split("-").reverse().join("/");
+              const periodText = !filters.fromDate && !filters.toDate
+                ? "Todo o período"
+                : filters.fromDate && (!filters.toDate || filters.toDate === filters.fromDate)
+                  ? br(filters.fromDate)
+                  : `${filters.fromDate ? br(filters.fromDate) : "início"} a ${filters.toDate ? br(filters.toDate) : "hoje"}`;
               const adsAt = adsFreshnessQuery.data ?? null;
               const gamInfo = gamFreshnessQuery.data;
+              const chip = "inline-flex items-center gap-1.5 h-[30px] px-3 rounded-full bg-card text-xs font-medium text-muted-foreground shadow-soft";
               return (
-                <div className="rounded-[22px] border border-border bg-card px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-primary shrink-0" />
-                    <span className="text-muted-foreground">Google Ads:</span>
-                    <span className="font-mono font-bold">{fmtFresh(adsAt)}</span>
+                <>
+                  <div>
+                    <h2 className="font-display text-[34px] sm:text-[40px] font-bold tracking-tight leading-[1.1]">Visão geral</h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Google Ads → Ad Manager · {selectedSite?.name ?? "Todos os sites"} · {periodText}
+                      {gamInfo?.date ? ` · dados até ${String(gamInfo.date).length >= 10 ? br(String(gamInfo.date)) : gamInfo.date}` : ""}
+                    </p>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-success shrink-0" />
-                    <span className="font-mono font-bold">
-                      {gamFreshnessQuery.isLoading ? "GAM…" : (gamInfo?.label?.replace("Ad Manager salvo até:", "GAM:") ?? "GAM: —")}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={chip}>GAM líquido (−{revSharePctLabel})</span>
+                    <span className={chip}>{isBrlSite ? "BRL nativo (GAM)" : "USD nativo (GAM)"}</span>
+                    <span className={chip}>
+                      {gamFreshnessQuery.isLoading ? "Ad Manager…" : (gamInfo?.label?.replace("Ad Manager salvo até:", "Ad Manager até") ?? "Ad Manager —")}
                     </span>
-                    {gamInfo?.date && <span className="text-muted-foreground">({gamInfo.date})</span>}
-                  </div>
-                  <div className="flex items-center gap-1.5 sm:ml-auto">
-                    <span className="h-2 w-2 rounded-full bg-amber-500 shrink-0" />
-                    <span className="text-muted-foreground">USD:</span>
-                    <span className="font-mono font-bold">
-                      R$ {usdBrl.toFixed(2)}
-                    </span>
-                    {fxSource && (
-                      <span className="text-muted-foreground">({fxSource})</span>
+                    <span className={chip}>Google Ads atualizado {fmtFresh(adsAt)}</span>
+                    {filters.siteId !== "all" && gamLastHourQuery.data?.label && (
+                      <span className={chip} title="Direto do GAM, quebrado por hora">🕐 {gamLastHourQuery.data.label}</span>
                     )}
-                    {fxUpdatedAt && (
-                      <span className="text-muted-foreground">· {fmtFresh(fxUpdatedAt)}</span>
+                    {filters.siteId !== "all" && adsLastHourQuery.data?.label && (
+                      <span className={chip} title="Direto do Google Ads, segments.hour">📊 {adsLastHourQuery.data.label}</span>
                     )}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-6 px-2 text-xs"
+                    {presetFromRange(filters.fromDate, filters.toDate) === "today" && (
+                      <span className={cn(chip, "bg-warning/15 text-foreground")}>Hoje: GAM pode atrasar</span>
+                    )}
+                    <button
+                      type="button"
+                      className={cn(chip, "text-foreground hover:bg-raised")}
                       onClick={async () => {
-                        try { await supabase.functions.invoke("fx-sync"); } catch {}
+                        try { await supabase.functions.invoke("fx-sync"); } catch { /* segue com a taxa atual */ }
                         fxQuery.refetch();
                       }}
+                      title={fxSource ? `Fonte: ${fxSource}${fxUpdatedAt ? ` · ${fmtFresh(fxUpdatedAt)}` : ""}` : undefined}
                     >
-                      Atualizar
-                    </Button>
+                      Dólar R$ {usdBrl.toFixed(4).replace(".", ",")} <RefreshCw className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-expanded={showFilters}
+                      className={cn(chip, "hidden md:inline-flex text-foreground hover:bg-raised")}
+                      onClick={() => setShowFilters((v) => !v)}
+                    >
+                      Conta, campanha e datas <ChevronDown className={cn("h-3 w-3 transition-transform", showFilters && "rotate-180")} />
+                    </button>
+                    {allSites.processingCount > 0 ? (
+                      <span className={cn(chip, "bg-warning/15 text-foreground")}>
+                        <RefreshCw className="h-3 w-3 animate-spin" /> Sincronizando {allSites.processingCount} site(s)
+                      </span>
+                    ) : (
+                      <span className={cn(chip, "bg-success-soft text-success")}>
+                        <Check className="h-3 w-3" /> Dados sincronizados
+                      </span>
+                    )}
+                    <button type="button" className={cn(chip, "ml-auto hover:bg-raised")} onClick={() => setShowDebug((v) => !v)}>
+                      {showDebug ? "Ocultar debug" : "Debug"}
+                    </button>
                   </div>
-                  {allSites.processingCount > 0 && (
-                    <div className="w-full mt-1 pt-1 border-t border-border/50 flex items-center gap-2 text-[10px] text-primary animate-pulse">
-                      <RefreshCw className="h-3 w-3 animate-spin" />
-                      Sincronização em segundo plano ativa ({allSites.processingCount} site(s)). Os dados aparecerão em instantes.
-                    </div>
-                  )}
-                </div>
+
+                  <div className={cn(!showFilters && "md:hidden")}>
+                    <FilterBar
+                      filters={filters}
+                      onChange={handleFilterChange}
+                      googleAccounts={data.googleAccounts}
+                      sites={data.sites}
+                      campaigns={data.campaigns}
+                      links={data.links}
+                    />
+                  </div>
+                </>
               );
             })()}
 
             <SiteRevShareEditor sites={data.sites} defaultPct={defaultRevSharePct} onSaved={data.refresh} />
-
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline" className="text-[10px] sm:text-xs">GAM Líquido (−{revSharePctLabel})</Badge>
-              <Badge variant="outline">{isBrlSite ? "BRL nativo (GAM)" : "USD nativo (GAM)"}</Badge>
-              {filters.siteId !== "all" && (
-                gamLastHourQuery.isLoading ? (
-                  <Badge variant="outline" className="gap-1"><RefreshCw className="h-3 w-3 animate-spin" /> Checando última hora do GAM…</Badge>
-                ) : gamLastHourQuery.isError ? (
-                  <Badge variant="destructive" title={String((gamLastHourQuery.error as any)?.message ?? gamLastHourQuery.error)}>
-                    ⚠️ Erro ao checar última hora do GAM
-                  </Badge>
-                ) : gamLastHourQuery.data?.label ? (
-                  <Badge variant="outline" title="Direto do GAM, quebrado por Hour — mesma info da tela 'Interactive reports' do Ad Manager">
-                    🕐 {gamLastHourQuery.data.label}
-                    {typeof (gamLastHourQuery.data as any).lastHourImpressions === "number" && ` · ${(gamLastHourQuery.data as any).lastHourImpressions.toLocaleString("pt-BR")} impr. nessa hora`}
-                  </Badge>
-                ) : (
-                  <Badge variant="secondary" title={JSON.stringify(gamLastHourQuery.data ?? {})}>🕐 Sem resposta do gam-last-hour</Badge>
-                )
-              )}
-              {filters.siteId !== "all" && (
-                adsLastHourQuery.isLoading ? (
-                  <Badge variant="outline" className="gap-1"><RefreshCw className="h-3 w-3 animate-spin" /> Checando última hora do Ads…</Badge>
-                ) : adsLastHourQuery.isError ? (
-                  <Badge variant="destructive" title={String((adsLastHourQuery.error as any)?.message ?? adsLastHourQuery.error)}>
-                    ⚠️ Erro ao checar última hora do Ads
-                  </Badge>
-                ) : adsLastHourQuery.data?.label ? (
-                  <Badge variant="outline" title="Direto do Google Ads, segments.hour — mesma info de 'Visão geral > Dia e hora' na UI do Ads">
-                    📊 {adsLastHourQuery.data.label}
-                    {typeof (adsLastHourQuery.data as any).lastHourImpressions === "number" && ` · ${(adsLastHourQuery.data as any).lastHourImpressions.toLocaleString("pt-BR")} impr. nessa hora`}
-                  </Badge>
-                ) : (
-                  <Badge variant="secondary" title={JSON.stringify(adsLastHourQuery.data ?? {})}>📊 Sem resposta do ads-last-hour</Badge>
-                )
-              )}
-              {presetFromRange(filters.fromDate, filters.toDate) === "today" && (
-                <Badge variant="secondary">Hoje: GAM pode atrasar — exibindo último dado disponível</Badge>
-              )}
-              {totals.revenue === 0 && (
-                <Badge variant="secondary">Sem receita do GAM no período</Badge>
-              )}
-              <Button variant="ghost" size="sm" onClick={() => setShowDebug((v) => !v)} className="ml-auto h-7">
-                {showDebug ? "Ocultar debug" : "Mostrar debug"}
-              </Button>
-            </div>
 
             {showDebug && (
               <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4 text-xs font-mono space-y-1">
@@ -1383,43 +1443,88 @@ const IndexInner = () => {
               <SiteSyncBanner siteId={filters.siteId} siteName={selectedSite?.name} />
             )}
 
-            {/* Métricas */}
+            {/* Cartões do canvas: Receita (destaque), Gasto, Lucro, ROI — com Ontem / 7 dias / 30 dias */}
             <section className="space-y-4">
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-                <MetricCard
-                  label={false ? "Receita ESTIMADA (Ad Manager)" : "Receita (Ad Manager)"}
-                  value={fmtRevenue(realGamRevenueNetDisplay > 0 ? realGamRevenueNetDisplay : attributedRevenueNetDisplay)}
-                  icon={DollarSign}
-                  variant="primary"
-                  hint={
-                    realGamRevenueNetDisplay === 0 && attributedRevenueNetDisplay === 0
-                      ? `${isBrlSite ? "BRL" : "USD"} nativo · Sem dados ainda do GAM (pode levar algumas horas)`
-                      : realGamRevenueNetDisplay > 0
-                        ? `GAM líquido (bruto ${fmtRevenue(realGamRevenueGrossDisplay)} −${revSharePctLabel}) · atribuído: ${fmtRevenue(attributedRevenueNetDisplay)} (${attributionPct.toFixed(0)}%) · push ${fmtRevenue(extraPushDisplay)} · outras ${fmtRevenue(extraOtherDisplay)}`
-                        : `Google + Push + Outras · push ${fmtRevenue(extraPushDisplay)} · outras ${fmtRevenue(extraOtherDisplay)}`
-                  }
-                />
-                <MetricCard
-                  label="Gasto (Google Ads)"
-                  value={fmtCurrency(totals.spend)}
-                  icon={Wallet}
-                  hint={`${engine?.aggregates.length ?? 0} campanha(s) · BRL`}
-                />
-                <MetricCard
-                  label={false ? "Lucro ESTIMADO" : "Lucro"}
-                  value={fmtCurrency(totals.profit)}
-                  icon={profitPositive ? TrendingUp : TrendingDown}
-                  variant={profitPositive ? "success" : "danger"}
-                  hint="BRL · receita líquida total do GAM − gasto Google Ads"
-                />
-                <MetricCard
-                  label={false ? "ROI ESTIMADO / ROAS" : "ROI / ROAS"}
-                  value={fmtPercent(totals.roi)}
-                  icon={profitPositive ? TrendingUp : TrendingDown}
-                  variant={profitPositive ? "success" : "danger"}
-                  hint={`ROAS ${totals.roas.toFixed(2)}x · receita total do GAM`}
-                />
-              </div>
+              {(() => {
+                const preset = presetFromRange(filters.fromDate, filters.toDate);
+                const periodTag = preset ? (DATE_PRESETS.find((p) => p.key === preset)?.label ?? "Período").replace("Últimos ", "") : "Período";
+                const singleDay = preset === "today" || preset === "yesterday";
+                const revenueBrl = totals.profit + totals.spend;
+                const pctTag = (cur: number, base7: number) => {
+                  if (!singleDay || !day7.has) return null;
+                  const avg = base7 / 7;
+                  if (!avg) return null;
+                  const d = ((cur - avg) / Math.abs(avg)) * 100;
+                  return { text: `${d >= 0 ? "↑" : "↓"} ${Math.abs(d).toFixed(0)}% vs média 7d`, tone: (d >= 0 ? "pos" : "neg") as "pos" | "neg" };
+                };
+                const money = (s: { has: boolean }, v: number) => (s.has ? fmtCurrency(v) : "—");
+                const tone = (v: number) => (v > 0 ? "pos" : v < 0 ? "neg" : "neutral") as "pos" | "neg" | "neutral";
+                const roiTagDiff = singleDay && day7.has ? totals.roi - day7.roi : null;
+                return (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                    <KpiCard
+                      hero
+                      label="Receita"
+                      src={isBrlSite ? "Ad Manager · líquida" : `Ad Manager · líquida · ${fmtUSD(realGamRevenueNetDisplay > 0 ? realGamRevenueNetDisplay : attributedRevenueNetDisplay)}`}
+                      period={periodTag}
+                      value={fmtCurrency(revenueBrl)}
+                      tag={pctTag(revenueBrl, day7.revenue)}
+                      title={
+                        realGamRevenueNetDisplay > 0
+                          ? `GAM líquido (bruto ${fmtRevenue(realGamRevenueGrossDisplay)} −${revSharePctLabel}) · atribuído ${fmtRevenue(attributedRevenueNetDisplay)} (${attributionPct.toFixed(0)}%) · push ${fmtRevenue(extraPushDisplay)} · outras ${fmtRevenue(extraOtherDisplay)}`
+                          : "Sem receita do GAM no período (pode levar algumas horas)"
+                      }
+                      lines={[
+                        { l: "Ontem", v: money(dayYesterday, dayYesterday.revenue) },
+                        { l: "7 dias", v: money(day7, day7.revenue) },
+                        { l: "30 dias", v: money(day30, day30.revenue) },
+                      ]}
+                    />
+                    <KpiCard
+                      label="Gasto"
+                      src={`Google Ads · ${engine?.aggregates.length ?? 0} campanha(s)`}
+                      period={periodTag}
+                      value={fmtCurrency(totals.spend)}
+                      tag={pctTag(totals.spend, day7.spend) ? { ...pctTag(totals.spend, day7.spend)!, tone: "neutral" } : null}
+                      lines={[
+                        { l: "Ontem", v: money(dayYesterday, dayYesterday.spend) },
+                        { l: "7 dias", v: money(day7, day7.spend) },
+                        { l: "30 dias", v: money(day30, day30.spend) },
+                      ]}
+                    />
+                    <KpiCard
+                      label="Lucro"
+                      src="receita − gasto"
+                      period={periodTag}
+                      value={fmtCurrency(totals.profit)}
+                      tone={tone(totals.profit)}
+                      tag={pctTag(totals.profit, day7.profit) ?? { text: profitPositive ? "▲ no lucro" : "▼ no prejuízo", tone: profitPositive ? "pos" : "neg" }}
+                      lines={[
+                        { l: "Ontem", v: money(dayYesterday, dayYesterday.profit), tone: dayYesterday.has ? tone(dayYesterday.profit) : undefined },
+                        { l: "7 dias", v: money(day7, day7.profit), tone: day7.has ? tone(day7.profit) : undefined },
+                        { l: "30 dias", v: money(day30, day30.profit), tone: day30.has ? tone(day30.profit) : undefined },
+                      ]}
+                    />
+                    <KpiCard
+                      label="ROI / ROAS"
+                      src={`ROAS ${totals.roas.toFixed(2)}x`}
+                      period={periodTag}
+                      value={fmtPercent(totals.roi)}
+                      tone={tone(totals.roi)}
+                      tag={
+                        roiTagDiff != null
+                          ? { text: `${roiTagDiff >= 0 ? "↑" : "↓"} ${Math.abs(roiTagDiff).toFixed(1).replace(".", ",")} p.p. vs 7d`, tone: roiTagDiff >= 0 ? "pos" : "neg" }
+                          : null
+                      }
+                      lines={[
+                        { l: "Ontem", v: dayYesterday.has ? fmtPercent(dayYesterday.roi) : "—", tone: dayYesterday.has ? tone(dayYesterday.roi) : undefined },
+                        { l: "7 dias", v: day7.has ? fmtPercent(day7.roi) : "—", tone: day7.has ? tone(day7.roi) : undefined },
+                        { l: "30 dias", v: day30.has ? fmtPercent(day30.roi) : "—", tone: day30.has ? tone(day30.roi) : undefined },
+                      ]}
+                    />
+                  </div>
+                );
+              })()}
 
               {filters.siteId !== "all" && linkedAccountIdsForSelectedSite.length === 0 && (
                 <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/5 animate-pulse">
@@ -1443,45 +1548,40 @@ const IndexInner = () => {
               )}
             </section>
 
-            {siteMetricsQuery.data && (
-              <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-                <MetricCard
-                  compact
-                  label="Viewability (GAM)"
-                  value={`${siteMetricsQuery.data.viewability.toFixed(1)}%`}
-                  icon={BarChart3}
-                  hint="Active View · viewable / measurable"
-                />
-                <MetricCard
-                  compact
-                  label="eCPM (GAM)"
-                  value={
-                    siteMetricsQuery.data.currency === "BRL"
+            <MiniStrip
+              items={[
+                {
+                  label: "Viewability",
+                  src: "GAM",
+                  sub: siteMetricsQuery.data ? "Active View · viewable / measurable" : "sem dado no período",
+                  value: siteMetricsQuery.data ? `${siteMetricsQuery.data.viewability.toFixed(1)}%` : "—",
+                },
+                {
+                  label: "eCPM",
+                  src: "GAM",
+                  sub: siteMetricsQuery.data
+                    ? `${siteMetricsQuery.data.impressions.toLocaleString("pt-BR")} impressões`
+                    : "sem dado no período",
+                  value: siteMetricsQuery.data
+                    ? siteMetricsQuery.data.currency === "BRL"
                       ? fmtCurrency(siteMetricsQuery.data.ecpmNative)
-                      : siteMetricsQuery.data.currency === "GAM"
-                        ? fmtUSD(siteMetricsQuery.data.ecpmNative)
                       : fmtUSD(siteMetricsQuery.data.ecpmNative)
-                  }
-                  icon={DollarSign}
-                  hint={`${siteMetricsQuery.data.currency === "GAM" ? "USD equivalente" : `${siteMetricsQuery.data.currency} nativo`} · ${siteMetricsQuery.data.impressions.toLocaleString("pt-BR")} impressões`}
-                />
-                <MetricCard
-                  compact
-                  label="Moeda base"
-                  value={filters.siteId === "all" ? "Misto" : "BRL"}
-                  icon={Globe}
-                  hint={filters.siteId === "all" ? `Todos os sites · taxa USD→BRL ${usdBrl.toFixed(4)}` : `Original: ${selectedSite?.gam_currency ?? "USD"} · taxa USD→BRL ${usdBrl.toFixed(4)}`}
-                />
-                <MetricCard
-                  compact
-                  label="Site"
-                  value={selectedSite?.name ?? "Todos"}
-                  icon={MapPin}
-                  hint={selectedSite?.domain ?? `${data.sites.length} sites`}
-                />
-              </section>
-            )}
-            <DinamicaChart metrics={filtered.metrics} />
+                    : "—",
+                },
+                {
+                  label: "Moeda base",
+                  sub: `USD → BRL ${usdBrl.toFixed(4).replace(".", ",")}`,
+                  value: filters.siteId === "all" ? "Misto" : "BRL",
+                },
+                {
+                  label: "Site",
+                  sub: selectedSite?.domain ?? `${data.sites.length} sites`,
+                  value: selectedSite?.name ?? "Todos",
+                },
+              ]}
+            />
+
+            <DinamicaChart days={dinamicaDays} />
             <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
               <div className="lg:col-span-2">
                 <AlertsPanel alerts={data.alerts} onAcknowledge={handleAcknowledge} />
@@ -1497,8 +1597,8 @@ const IndexInner = () => {
             </section>
 
             {/* Visão por segmento */}
-            <section className="space-y-3">
-              <h2 className="font-display text-xl font-bold tracking-tight">
+            <section aria-label="Análise por segmento" className="rounded-[22px] bg-card shadow-soft pt-5 overflow-hidden">
+              <h2 className="px-[22px] pb-3 font-display text-xl font-bold">
                 Análise por segmento
               </h2>
               <SegmentTabs
@@ -1514,9 +1614,9 @@ const IndexInner = () => {
             </section>
 
             {/* Tabela de campanhas */}
-            <section className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-xl font-bold tracking-tight">
+            <section aria-label="Campanhas" className="rounded-[22px] bg-card shadow-soft pt-5 overflow-hidden">
+              <div className="flex flex-wrap items-center gap-3 px-[22px] pb-3.5">
+                <h2 className="font-display text-xl font-bold">
                   Campanhas
                 </h2>
                 <span className="text-xs text-muted-foreground">

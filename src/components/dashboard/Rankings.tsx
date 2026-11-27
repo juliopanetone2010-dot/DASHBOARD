@@ -8,88 +8,72 @@ interface CampaignsRankProps {
   variant: "best" | "worst";
 }
 
-const cardClass = "rounded-[22px] border border-border bg-card shadow-soft overflow-hidden";
+const cardClass = "rounded-[22px] bg-card shadow-soft px-3 pt-5 pb-2.5";
+const rowClass = "grid w-full grid-cols-[26px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-xl px-2.5 py-[9px] text-left hover:bg-raised";
 
 export function CampaignsRanking({ campaigns, variant }: CampaignsRankProps) {
-  const sorted = [...campaigns].sort((a, b) => (variant === "best" ? b.roi - a.roi : a.roi - b.roi));
+  const withSpend = campaigns.filter((c) => c.spend > 0);
+  const sorted = [...withSpend].sort((a, b) => (variant === "best" ? b.roi - a.roi : a.roi - b.roi));
   const top = sorted.slice(0, 5);
 
   return (
-    <div className={cardClass}>
-      <div className="px-5 py-4">
-        <h2 className="font-display text-xl font-bold tracking-tight">
-          {variant === "best" ? "Top campanhas" : "Piores campanhas"}
-        </h2>
-        <p className="text-xs text-muted-foreground">por ROI no período</p>
-      </div>
+    <section aria-label={variant === "best" ? "Top campanhas" : "Piores campanhas"} className={cardClass}>
+      <h2 className="mx-2.5 mb-2 font-display text-lg font-bold">{variant === "best" ? "Top campanhas" : "Piores campanhas"}</h2>
       {top.length === 0 ? (
-        <p className="p-6 text-center text-sm text-muted-foreground">Sem dados ainda.</p>
+        <p className="px-2.5 py-6 text-sm text-muted-foreground">Sem campanhas com gasto no período.</p>
       ) : (
-        <ul className="divide-y divide-border border-t border-border">
-          {top.map((c, i) => {
-            const positive = c.roi >= 0;
-            return (
-              <li key={c.campaign_id} className="px-5 py-3 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="h-6 w-6 shrink-0 rounded-full bg-secondary text-xs font-semibold text-muted-foreground flex items-center justify-center tabular-nums">
-                    {i + 1}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium truncate">{c.name}</p>
-                    <p className="text-xs text-muted-foreground tabular-nums">
-                      {fmtCurrency(c.spend)} → {fmtUSD(c.revenue)}
-                    </p>
-                  </div>
-                </div>
-                <span
-                  className={cn(
-                    "text-xs font-bold tabular-nums px-2.5 py-1 rounded-full shrink-0",
-                    positive ? "bg-success-soft text-success" : "bg-danger-soft text-danger",
-                  )}
-                >
-                  {positive ? "▲ " : "▼ "}
-                  {fmtPercent(c.roi)}
+        top.map((c, i) => {
+          const positive = c.roi >= 0;
+          return (
+            <div key={c.campaign_id} className={rowClass}>
+              <span className="font-display font-bold text-muted-foreground">{i + 1}</span>
+              <span className="min-w-0">
+                <span className="block truncate text-[13px] font-medium" title={c.name}>{c.name}</span>
+                <span className="block font-display text-xs tabular-nums text-muted-foreground">
+                  {fmtCurrency(c.spend)} → {fmtUSD(c.revenue)}
                 </span>
-              </li>
-            );
-          })}
-        </ul>
+              </span>
+              <span
+                className={cn(
+                  "inline-flex h-[22px] items-center whitespace-nowrap rounded-full px-2 text-xs font-semibold tabular-nums",
+                  positive ? "bg-success-soft text-success" : "bg-danger-soft text-danger",
+                )}
+              >
+                {positive ? "↑ " : "↓ "}
+                {fmtPercent(c.roi)}
+              </span>
+            </div>
+          );
+        })
       )}
-    </div>
+    </section>
   );
 }
 
 export function PlacementsRanking({ placements }: { placements: PlacementAggregate[] }) {
   const top = [...placements].sort((a, b) => b.revenue - a.revenue).slice(0, 5);
   return (
-    <div className={cardClass}>
-      <div className="px-5 py-4">
-        <h2 className="font-display text-xl font-bold tracking-tight">Top placements</h2>
-        <p className="text-xs text-muted-foreground">por receita</p>
-      </div>
+    <section aria-label="Top placements" className={cardClass}>
+      <h2 className="mx-2.5 mb-2 font-display text-lg font-bold">
+        Top placements <span className="text-[13px] font-medium text-muted-foreground">receita</span>
+      </h2>
       {top.length === 0 ? (
-        <p className="p-6 text-center text-sm text-muted-foreground">Sem dados de Ad Manager ainda.</p>
+        <p className="px-2.5 py-6 text-sm text-muted-foreground">Sem dados de placements no período.</p>
       ) : (
-        <ul className="divide-y divide-border border-t border-border">
-          {top.map((p, i) => (
-            <li key={p.placement_key} className="px-5 py-3 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="h-6 w-6 shrink-0 rounded-full bg-secondary text-xs font-semibold text-muted-foreground flex items-center justify-center tabular-nums">
-                  {i + 1}
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-medium truncate">{p.site ?? p.placement_key}</p>
-                  <p className="text-xs text-muted-foreground truncate">{p.ad_unit ?? "—"}</p>
-                </div>
-              </div>
-              <div className="text-right shrink-0">
-                <p className="text-sm font-bold tabular-nums">{fmtUSD(p.revenue)}</p>
-                <p className="text-xs text-muted-foreground tabular-nums">eCPM {p.ecpm.toFixed(2)}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
+        top.map((p, i) => (
+          <div key={p.placement_key} className={rowClass}>
+            <span className="font-display font-bold text-muted-foreground">{i + 1}</span>
+            <span className="min-w-0">
+              <span className="block truncate text-[13px] font-medium">{p.site ?? p.placement_key}</span>
+              <span className="block truncate text-xs text-muted-foreground">{p.ad_unit ?? "—"}</span>
+            </span>
+            <span className="text-right">
+              <span className="block font-display text-[13px] font-bold tabular-nums">{fmtUSD(p.revenue)}</span>
+              <span className="block text-xs tabular-nums text-muted-foreground">eCPM {p.ecpm.toFixed(2)}</span>
+            </span>
+          </div>
+        ))
       )}
-    </div>
+    </section>
   );
 }

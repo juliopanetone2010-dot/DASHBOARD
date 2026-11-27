@@ -27,28 +27,28 @@ export function AlertsPanel({ alerts, onAcknowledge }: Props) {
   const open = alerts.filter((a) => !a.acknowledged);
   const critical = open.filter((a) => a.severity === "critical").length;
   return (
-    <div className="rounded-[22px] border border-border bg-card shadow-soft overflow-hidden flex flex-col">
-      <div className="px-5 py-4 flex items-center justify-between gap-2">
-        <h2 className="font-display text-xl font-bold tracking-tight">Alertas</h2>
+    <section aria-label="Alertas" className="h-full rounded-[22px] bg-card shadow-soft overflow-hidden flex flex-col">
+      <div className="pl-[22px] pr-5 pt-5 pb-2 flex items-center justify-between gap-2">
+        <h2 className="font-display text-xl font-bold">Alertas</h2>
         <span
           className={cn(
-            "rounded-full px-2.5 py-1 text-xs font-bold",
-            critical > 0 ? "bg-danger-soft text-danger" : "bg-secondary text-muted-foreground",
+            "inline-flex h-[22px] items-center rounded-full px-2 text-xs font-semibold",
+            critical > 0 || open.length > 0 ? "bg-danger-soft text-danger" : "bg-secondary text-muted-foreground",
           )}
         >
-          {open.length} aberto(s)
+          {open.length} abertos
         </span>
       </div>
-      <ScrollArea className="h-[340px]">
+      <ScrollArea className="h-[330px]">
         {open.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-[300px] text-center px-6 text-muted-foreground">
             <Check className="h-8 w-8 mb-2 text-success" />
             <p className="text-sm">Nenhum alerta ativo. Tudo sob controle.</p>
           </div>
         ) : (
-          <ul className="px-3 pb-3 space-y-1.5">
+          <ul className="pl-[22px] pr-3 pb-3">
             {open.map((a) => (
-              <li key={a.id} className="rounded-2xl border border-border bg-background/60 px-4 py-3 flex items-start gap-3">
+              <li key={a.id} className="border-b border-border py-[11px] flex items-start gap-3">
                 <span className={cn("mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full", severityDot[a.severity])} aria-hidden="true" />
                 <div className="flex-1 min-w-0">
                   <p className="font-semibold text-sm leading-snug">
@@ -75,6 +75,6 @@ export function AlertsPanel({ alerts, onAcknowledge }: Props) {
           </ul>
         )}
       </ScrollArea>
-    </div>
+    </section>
   );
 }
