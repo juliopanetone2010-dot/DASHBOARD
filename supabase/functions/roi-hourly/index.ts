@@ -80,7 +80,7 @@ Deno.serve(async (req) => {
     const gamToken = await getGamToken(JSON.parse(saJsonRaw));
     const revByHour = new Map<number, number>();
     const imprByHour = new Map<number, number>();
-    const gamRows = await runHourReport(String(site.network_code), gamToken, date);
+    const gamRows = await runHourReport(String(site.network_code).trim(), gamToken, date, String(site.gam_currency ?? "USD").toUpperCase());
     for (const r of gamRows) {
       if (!Number.isFinite(r.hour) || r.hour < 0 || r.hour > 23) continue;
       revByHour.set(r.hour, (revByHour.get(r.hour) ?? 0) + r.revenue);
@@ -123,29 +123,32 @@ Deno.serve(async (req) => {
 
 // Receita por hora: AD_EXCHANGE_REVENUE (AD_SERVER_REVENUE junto com HOUR é recusado pelo GAM com
 // INVALID_ARGUMENT). Se a primeira definição for recusada, tenta a mínima (só AdX), que sempre funciona.
-async function runHourReport(networkCode: string, accessToken: string, date: string): Promise<Array<{ hour: number; impressions: number; revenue: number }>> {
+async function runHourReport(networkCode: string, accessToken: string, date: string, currency = "USD"): Promise<Array<{ hour: number; impressions: number; revenue: number }>> {
   const [year, month, day] = date.split("-").map(Number);
   const base = {
     reportType: "HISTORICAL",
     dimensions: ["DATE", "HOUR"],
     dateRange: { fixed: { startDate: { year, month, day }, endDate: { year, month, day } } },
   };
+  // 1º: exatamente o corpo que funciona no cliente de campanhas (sem campos extras).
   const attempts: Array<{ metrics: string[]; extra: Record<string, unknown> }> = [
-    { metrics: ["AD_EXCHANGE_IMPRESSIONS", "AD_EXCHANGE_REVENUE"], extra: { timeZoneSource: "PUBLISHER" } },
     { metrics: ["AD_EXCHANGE_IMPRESSIONS", "AD_EXCHANGE_REVENUE"], extra: {} },
+    { metrics: ["AD_EXCHANGE_IMPRESSIONS", "AD_EXCHANGE_REVENUE"], extra: { timeZoneSource: "PUBLISHER" } },
+    { metrics: ["AD_EXCHANGE_IMPRESSIONS", "AD_EXCHANGE_REVENUE"], extra: { currencyCode: currency } },
   ];
   const auth = { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" };
   let createJson: any = null;
-  let lastErr = "";
+  const errors: string[] = [];
   for (const a of attempts) {
     const reportDefinition = { ...base, metrics: a.metrics, ...a.extra };
     const createRes = await fetch(`${GAM_BASE}/networks/${networkCode}/reports`, { method: "POST", headers: auth, body: JSON.stringify({ reportDefinition }) });
     const j = await createRes.json();
     if (createRes.ok) { createJson = j; break; }
-    lastErr = JSON.stringify(j);
-    console.error("[roi-hourly] create failed", networkCode, JSON.stringify(reportDefinition), lastErr);
+    const msg = `network ${networkCode} def ${JSON.stringify(reportDefinition)} -> ${createRes.status} ${JSON.stringify(j)}`;
+    errors.push(msg);
+    console.error("[roi-hourly] create failed", msg);
   }
-  if (!createJson) throw new Error(`create failed: ${lastErr}`);
+  if (!createJson) throw new Error(`create failed (${errors.length} tentativas): ${errors.join(" || ")}`);
   const runRes = await fetch(`${GAM_BASE}/${createJson.name}:run`, { method: "POST", headers: auth, body: "{}" });
   const runJson = await runRes.json();
   if (!runRes.ok) throw new Error(`run failed: ${JSON.stringify(runJson)}`);

@@ -1647,7 +1647,11 @@ const IndexInner = () => {
                         {noDelay?.state === "error" && (
                           <section className="flex h-full flex-col justify-center gap-1 rounded-[18px] border border-border bg-card p-4 md:rounded-[22px] md:p-5">
                             <span className="text-[13px] font-bold">ROI sem atraso</span>
-                            <span className="text-xs text-danger">Não consegui calcular agora: {noDelay.msg.slice(0, 140)}</span>
+                            <span className="text-xs text-danger">Não consegui calcular agora.</span>
+                            <details className="text-[11px] text-muted-foreground">
+                              <summary className="cursor-pointer">ver erro completo</summary>
+                              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-secondary p-2">{noDelay.msg}</pre>
+                            </details>
                           </section>
                         )}
                         {showPending && (
