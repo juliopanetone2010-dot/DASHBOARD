@@ -16,6 +16,8 @@ interface Props {
   yesterday?: RoiCut | null;
   weekAgo?: RoiCut | null;
   loading?: boolean;
+  /** Quando o cálculo de agora falhou e estamos mostrando o último resultado bom. */
+  cachedAt?: string;
 }
 
 const hh = (h: number) => `${String(h).padStart(2, "0")}h`;
@@ -24,7 +26,7 @@ const hh = (h: number) => `${String(h).padStart(2, "0")}h`;
  * "ROI sem atraso": gasto do Ads e receita do GAM cortados na MESMA hora (a última hora
  * cheia do GAM), comparado com ontem e 7 dias atrás no mesmo horário.
  */
-export function RoiNoDelayCard({ cutoffHour, today, yesterday, weekAgo, loading }: Props) {
+export function RoiNoDelayCard({ cutoffHour, today, yesterday, weekAgo, loading, cachedAt }: Props) {
   const better = yesterday ? today.roi >= yesterday.roi : today.roi >= 0;
   const end = hh((cutoffHour + 1) % 24);
   return (
@@ -66,6 +68,11 @@ export function RoiNoDelayCard({ cutoffHour, today, yesterday, weekAgo, loading 
       </div>
       {weekAgo && (
         <span className="text-[11px] text-white/80">7 dias atrás no mesmo horário: {fmtPercent(weekAgo.roi)}</span>
+      )}
+      {cachedAt && (
+        <span className="text-[11px] text-white/70">
+          atualizado às {new Date(cachedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} · recalculando
+        </span>
       )}
     </section>
   );

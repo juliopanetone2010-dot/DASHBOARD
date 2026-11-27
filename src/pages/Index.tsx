@@ -386,18 +386,37 @@ const IndexInner = () => {
   // publicada a consulta falha e o cartão simplesmente não aparece.
   const roiHourlyEnabled = filters.siteId !== "all" && filters.campaignId === "all" && range.to >= new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
   const roiHourlyDates = [0, 1, 7].map((n) => new Date(Date.now() - 3 * 3600_000 - n * 86_400_000).toISOString().slice(0, 10));
+  // Um dia por vez (cada chamada abre um relatório no GAM; vários ao mesmo tempo na mesma rede
+  // são recusados). Cada resultado bom fica guardado no navegador: se uma chamada falhar,
+  // usa o último bom (com o horário) em vez de mostrar erro.
   const roiHourlyQuery = useQuery<any[]>({
     queryKey: ["roi-hourly", filters.siteId, ...roiHourlyDates],
-    queryFn: async () => Promise.all(roiHourlyDates.map(async (date) => {
-      const { data: res, error } = await supabase.functions.invoke<any>("roi-hourly", { body: { site_id: filters.siteId, date } });
-      if (error) throw error;
-      if (res?.error) throw new Error(String(res.error));
-      return res ?? {};
-    })),
+    queryFn: async () => {
+      const out: any[] = [];
+      for (const date of roiHourlyDates) {
+        const key = `zorvia-roi-hourly:${filters.siteId}:${date}`;
+        try {
+          const { data: res, error } = await supabase.functions.invoke<any>("roi-hourly", { body: { site_id: filters.siteId, date } });
+          if (error) throw error;
+          if (res?.error) throw new Error(String(res.error));
+          try { localStorage.setItem(key, JSON.stringify({ at: new Date().toISOString(), res })); } catch { /* sem armazenamento */ }
+          out.push(res ?? {});
+        } catch (e) {
+          console.error("[roi-hourly]", filters.siteId, date, e);
+          let cached: any = null;
+          try { cached = JSON.parse(localStorage.getItem(key) ?? "null"); } catch { /* ignore */ }
+          if (cached?.res) out.push({ ...cached.res, _cachedAt: cached.at });
+          else if (date === roiHourlyDates[0]) throw e; // hoje sem nada guardado: deixa o react-query tentar de novo
+          else out.push(null); // ontem / 7 dias: a comparação some, o cartão continua
+        }
+      }
+      return out;
+    },
     enabled: roiHourlyEnabled,
     staleTime: 5 * 60_000,
     refetchInterval: 10 * 60_000,
-    retry: false,
+    retry: 2,
+    retryDelay: (attempt) => [3000, 10000, 30000][attempt] ?? 30000,
   });
 
   // Receita REAL do GAM no range exato (sem ampliar lookback). Usado pra mostrar o total verdadeiro
@@ -1249,8 +1268,7 @@ const IndexInner = () => {
     const noDelay = (() => {
       if (!roiHourlyEnabled || !isTodayPreset) return null;
       const cutoff = gamSum.lastFull;
-      if (roiHourlyQuery.isLoading) return { state: "loading" as const };
-      if (roiHourlyQuery.isError) return { state: "error" as const, msg: String((roiHourlyQuery.error as any)?.message ?? roiHourlyQuery.error) };
+      if (roiHourlyQuery.isLoading || (roiHourlyQuery.isError && !roiHourlyQuery.data)) return { state: "loading" as const };
       if (cutoff == null || cutoff < 0) return null;
       const cut = (r: any) => {
         if (!r?.ok) return null;
@@ -1263,7 +1281,7 @@ const IndexInner = () => {
       };
       const t = cut(roiT);
       if (!t || t.spend <= 0) return null;
-      return { state: "ok" as const, cutoff, today: t, yesterday: cut(roiY), weekAgo: cut(roiW) };
+      return { state: "ok" as const, cutoff, today: t, yesterday: cut(roiY), weekAgo: cut(roiW), cachedAt: (roiT as any)?._cachedAt as string | undefined };
     })();
     // "Quando entrar": gasto do Ads até agora × (receita GAM que já entrou + o que falta entrar), tudo da roi-hourly
     const projection = (() => {
@@ -1664,22 +1682,12 @@ const IndexInner = () => {
                           />
                         </div>
                         {noDelay?.state === "ok" && (
-                          <RoiNoDelayCard cutoffHour={noDelay.cutoff} today={noDelay.today} yesterday={noDelay.yesterday} weekAgo={noDelay.weekAgo} />
+                          <RoiNoDelayCard cutoffHour={noDelay.cutoff} today={noDelay.today} yesterday={noDelay.yesterday} weekAgo={noDelay.weekAgo} cachedAt={noDelay.cachedAt} />
                         )}
                         {noDelay?.state === "loading" && (
                           <section className="flex h-full min-h-[150px] flex-col justify-center gap-1 rounded-[18px] border border-border bg-card p-4 md:rounded-[22px] md:p-5">
                             <span className="text-[13px] font-bold">ROI sem atraso</span>
-                            <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><RefreshCw className="h-3 w-3 animate-spin" /> calculando gasto e receita por hora…</span>
-                          </section>
-                        )}
-                        {noDelay?.state === "error" && (
-                          <section className="flex h-full flex-col justify-center gap-1 rounded-[18px] border border-border bg-card p-4 md:rounded-[22px] md:p-5">
-                            <span className="text-[13px] font-bold">ROI sem atraso</span>
-                            <span className="text-xs text-danger">Não consegui calcular agora.</span>
-                            <details className="text-[11px] text-muted-foreground">
-                              <summary className="cursor-pointer">ver erro completo</summary>
-                              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-secondary p-2">{noDelay.msg}</pre>
-                            </details>
+                            <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><RefreshCw className="h-3 w-3 animate-spin" /> {roiHourlyQuery.failureCount > 0 ? "o GAM está ocupado, tentando de novo…" : "calculando gasto e receita por hora…"}</span>
                           </section>
                         )}
                         {showPending && (

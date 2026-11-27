@@ -10,6 +10,28 @@ import { getAccessTokenFor, devTokenFor } from "../_shared/google_api_set.ts";
 const GAM_BASE = "https://admanager.googleapis.com/v1";
 const SCOPE = "https://www.googleapis.com/auth/admanager";
 
+// GAM/Ads às vezes recusam por excesso de relatórios simultâneos ou erro passageiro:
+// tenta de novo com espera (2s, 6s, 15s) em 429/5xx e falha de rede.
+async function fetchRetry(input: string | URL, init?: RequestInit, attempt = 0): Promise<Response> {
+  const waits = [2000, 6000, 15000];
+  try {
+    const res = await fetch(input, init);
+    if ((res.status === 429 || res.status >= 500) && attempt < waits.length) {
+      const ra = Number(res.headers.get("retry-after")) || 0;
+      console.warn(`[roi-hourly] ${res.status} em ${String(input).slice(0, 80)} — nova tentativa ${attempt + 1}`);
+      await new Promise((r) => setTimeout(r, ra > 0 ? ra * 1000 : waits[attempt]));
+      return fetchRetry(input, init, attempt + 1);
+    }
+    return res;
+  } catch (e) {
+    if (attempt < waits.length) {
+      await new Promise((r) => setTimeout(r, waits[attempt]));
+      return fetchRetry(input, init, attempt + 1);
+    }
+    throw e;
+  }
+}
+
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 }
@@ -60,7 +82,7 @@ Deno.serve(async (req) => {
         };
         if (acc.login_customer_id) headers["login-customer-id"] = acc.login_customer_id;
         const query = `SELECT segments.hour, metrics.cost_micros FROM customer WHERE segments.date = '${date}'`;
-        const r = await fetch(`https://googleads.googleapis.com/v24/customers/${acc.customer_id}/googleAds:search`, {
+        const r = await fetchRetry(`https://googleads.googleapis.com/v24/customers/${acc.customer_id}/googleAds:search`, {
           method: "POST", headers, body: JSON.stringify({ query }),
         });
         const j = await r.json();
@@ -80,7 +102,18 @@ Deno.serve(async (req) => {
     const gamToken = await getGamToken(JSON.parse(saJsonRaw));
     const revByHour = new Map<number, number>();
     const imprByHour = new Map<number, number>();
-    const gamRows = await runHourReport(String(site.network_code).trim(), gamToken, date, String(site.gam_currency ?? "USD").toUpperCase());
+    // relatório inteiro tenta de novo 1x (operação com erro / timeout do relatório)
+    let gamRows: Array<{ hour: number; impressions: number; revenue: number }> = [];
+    for (let attempt = 0; ; attempt++) {
+      try {
+        gamRows = await runHourReport(String(site.network_code).trim(), gamToken, date, String(site.gam_currency ?? "USD").toUpperCase());
+        break;
+      } catch (e) {
+        console.error(`[roi-hourly] relatório GAM falhou (tentativa ${attempt + 1})`, site.network_code, date, String(e));
+        if (attempt >= 1) throw e;
+        await new Promise((r) => setTimeout(r, 5000));
+      }
+    }
     for (const r of gamRows) {
       if (!Number.isFinite(r.hour) || r.hour < 0 || r.hour > 23) continue;
       revByHour.set(r.hour, (revByHour.get(r.hour) ?? 0) + r.revenue);
@@ -143,7 +176,7 @@ async function runHourReport(networkCode: string, accessToken: string, date: str
   const errors: string[] = [];
   for (const a of attempts) {
     const reportDefinition = { ...base, metrics: a.metrics, ...a.extra };
-    const createRes = await fetch(`${GAM_BASE}/networks/${networkCode}/reports`, { method: "POST", headers: auth, body: JSON.stringify({ reportDefinition }) });
+    const createRes = await fetchRetry(`${GAM_BASE}/networks/${networkCode}/reports`, { method: "POST", headers: auth, body: JSON.stringify({ reportDefinition }) });
     const j = await createRes.json();
     if (createRes.ok) { createJson = j; break; }
     const msg = `network ${networkCode} def ${JSON.stringify(reportDefinition)} -> ${createRes.status} ${JSON.stringify(j)}`;
@@ -151,14 +184,14 @@ async function runHourReport(networkCode: string, accessToken: string, date: str
     console.error("[roi-hourly] create failed", msg);
   }
   if (!createJson) throw new Error(`create failed (${errors.length} tentativas): ${errors.join(" || ")}`);
-  const runRes = await fetch(`${GAM_BASE}/${createJson.name}:run`, { method: "POST", headers: auth, body: "{}" });
+  const runRes = await fetchRetry(`${GAM_BASE}/${createJson.name}:run`, { method: "POST", headers: auth, body: "{}" });
   const runJson = await runRes.json();
   if (!runRes.ok) throw new Error(`run failed: ${JSON.stringify(runJson)}`);
 
   let resultName: string | null = null;
   for (let i = 0; i < 40; i++) {
     await new Promise((r) => setTimeout(r, 1500));
-    const opJson = await (await fetch(`${GAM_BASE}/${runJson.name}`, { headers: auth })).json();
+    const opJson = await (await fetchRetry(`${GAM_BASE}/${runJson.name}`, { headers: auth })).json();
     if (opJson.done) {
       if (opJson.error) throw new Error(`op error: ${JSON.stringify(opJson.error)}`);
       resultName = opJson.response?.reportResult?.name ?? opJson.response?.reportResult ?? opJson.response?.name;
@@ -173,7 +206,7 @@ async function runHourReport(networkCode: string, accessToken: string, date: str
     const url = new URL(`${GAM_BASE}/${resultName}:fetchRows`);
     if (pageToken) url.searchParams.set("pageToken", pageToken);
     url.searchParams.set("pageSize", "1000");
-    const rowsJson = await (await fetch(url.toString(), { headers: auth })).json();
+    const rowsJson = await (await fetchRetry(url.toString(), { headers: auth })).json();
     if (rowsJson.error) throw new Error(`fetchRows failed: ${JSON.stringify(rowsJson.error)}`);
     for (const r of (rowsJson.rows ?? []) as any[]) {
       const dims = r.dimensionValues ?? [];
