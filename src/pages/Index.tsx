@@ -1448,7 +1448,27 @@ const IndexInner = () => {
 
                   <LastHourStrip
                     siteSelected={filters.siteId !== "all"}
-                    gam={{ name: "Ad Manager (GAM)", data: gamLastHourQuery.data as any, loading: gamLastHourQuery.isLoading && filters.siteId !== "all", error: gamLastHourQuery.isError }}
+                    gam={{
+                      name: "Ad Manager (GAM)",
+                      data: gamLastHourQuery.data as any,
+                      loading: gamLastHourQuery.isLoading && filters.siteId !== "all",
+                      error: gamLastHourQuery.isError,
+                      pending: (() => {
+                        // Quanto ainda falta entrar no GAM: média de impressões/hora de hoje × horas de atraso × eCPM líquido.
+                        const g = gamLastHourQuery.data as any;
+                        const last = g?.lastHour;
+                        const total = Number(g?.totalImpressions ?? 0);
+                        if (typeof last !== "number" || total <= 0) return null;
+                        const nowHour = new Date(Date.now() - 3 * 3600_000).getUTCHours();
+                        const hours = Math.max(0, nowHour - 1 - last);
+                        const impressions = (total / (last + 1)) * hours;
+                        const sm = siteMetricsQuery.data;
+                        const ecpm = Number(sm?.ecpmNative ?? 0);
+                        const ecpmBrl = sm?.currency === "BRL" ? ecpm : ecpm * usdBrl;
+                        const valueBRL = (impressions / 1000) * ecpmBrl * selectedNetFactor;
+                        return { impressions, valueBRL, hours };
+                      })(),
+                    }}
                     ads={{ name: "Google Ads", data: adsLastHourQuery.data as any, loading: adsLastHourQuery.isLoading && filters.siteId !== "all", error: adsLastHourQuery.isError }}
                   />
 

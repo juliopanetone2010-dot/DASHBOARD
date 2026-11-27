@@ -8,11 +8,19 @@ export interface LastHourInfo {
   label?: string;
 }
 
+export interface PendingEstimate {
+  impressions: number;
+  valueBRL: number;
+  hours: number;
+}
+
 interface Source {
   name: string;
   data?: LastHourInfo | null;
   loading: boolean;
   error: boolean;
+  /** Estimativa do que ainda falta entrar nas horas de atraso (só GAM). */
+  pending?: PendingEstimate | null;
 }
 
 /** Hora atual em BRT (0–23). */
@@ -64,6 +72,13 @@ function Row({ s }: { s: Source }) {
           )}
         </div>
       ) : null}
+      {s.pending && s.pending.hours > 0 && s.pending.impressions > 0 && (
+        <div className="mt-1 rounded-xl bg-warning-soft px-3 py-2 text-xs text-warning" title="Estimativa: média de impressões por hora de hoje × horas de atraso × eCPM líquido do site">
+          <b className="font-bold">Falta entrar ≈ {Math.round(s.pending.impressions).toLocaleString("pt-BR")} impr.</b>
+          {" "}≈ <b className="font-bold">{s.pending.valueBRL.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 })}</b>
+          {" "}({s.pending.hours} h de atraso)
+        </div>
+      )}
     </div>
   );
 }
