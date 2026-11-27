@@ -2,96 +2,112 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Tema ZORVIA LTDA — fundo quase neutro, verde só como sinal/ação, vermelho forte para prejuízo.
+   Contrastes medidos (WCAG): texto normal >= 4,5:1; borda de campo >= 3:1. */
 @layer base {
   :root {
-    --background: 220 23% 97%;
-    --foreground: 222 47% 11%;
+    --background: 105 18% 96%;
+    --foreground: 154 35% 9%;
 
     --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
+    --card-foreground: 154 35% 9%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 222 47% 11%;
+    --popover-foreground: 154 35% 9%;
 
-    --primary: 221 83% 53%;
-    --primary-foreground: 210 40% 98%;
-    --primary-glow: 217 91% 60%;
+    --primary: 151 78% 27%;
+    --primary-foreground: 0 0% 100%;
+    --primary-glow: 147 72% 31%;
 
-    --secondary: 220 14% 96%;
-    --secondary-foreground: 222 47% 11%;
+    --secondary: 120 17% 93%;
+    --secondary-foreground: 154 35% 9%;
 
-    --muted: 220 14% 96%;
-    --muted-foreground: 220 9% 46%;
+    --muted: 120 17% 93%;
+    --muted-foreground: 150 7% 33%;
 
-    --accent: 221 83% 95%;
-    --accent-foreground: 221 83% 33%;
+    --accent: 141 35% 92%;
+    --accent-foreground: 152 78% 20%;
 
-    --success: 142 71% 45%;
+    --success: 161 82% 24%;
     --success-foreground: 0 0% 100%;
-    --success-soft: 142 76% 93%;
+    --success-soft: 147 42% 91%;
 
-    --danger: 0 84% 60%;
+    --danger: 5 74% 45%;
     --danger-foreground: 0 0% 100%;
-    --danger-soft: 0 93% 94%;
+    --danger-soft: 9 77% 93%;
 
-    --warning: 38 92% 50%;
+    --warning: 36 71% 42%;
     --warning-foreground: 0 0% 100%;
 
-    --destructive: 0 84% 60%;
-    --destructive-foreground: 210 40% 98%;
+    --destructive: 5 74% 45%;
+    --destructive-foreground: 0 0% 100%;
 
-    --border: 220 13% 91%;
-    --input: 220 13% 91%;
-    --ring: 221 83% 53%;
+    --border: 120 9% 87%;
+    --input: 142 5% 54%;
+    --ring: 151 78% 27%;
 
-    --radius: 0.75rem;
+    --hero: 160 61% 15%;
 
-    --gradient-primary: linear-gradient(135deg, hsl(221 83% 53%), hsl(217 91% 60%));
-    --gradient-success: linear-gradient(135deg, hsl(142 71% 45%), hsl(160 84% 39%));
-    --gradient-danger: linear-gradient(135deg, hsl(0 84% 60%), hsl(14 91% 60%));
-    --gradient-card: linear-gradient(135deg, hsl(0 0% 100%), hsl(220 23% 99%));
+    --radius: 0.875rem;
 
-    --shadow-sm: 0 1px 2px hsl(222 47% 11% / 0.05);
-    --shadow-md: 0 4px 12px hsl(222 47% 11% / 0.06);
-    --shadow-lg: 0 12px 32px hsl(222 47% 11% / 0.08);
-    --shadow-glow: 0 8px 24px hsl(221 83% 53% / 0.18);
+    /* sem degradê: as variáveis seguem existindo porque várias telas usam bg-gradient-* */
+    --gradient-primary: linear-gradient(hsl(160 61% 15%), hsl(160 61% 15%));
+    --gradient-success: linear-gradient(hsl(161 82% 24%), hsl(161 82% 24%));
+    --gradient-danger: linear-gradient(hsl(5 74% 45%), hsl(5 74% 45%));
+    --gradient-card: linear-gradient(hsl(0 0% 100%), hsl(0 0% 100%));
 
-    --sidebar-background: 0 0% 98%;
-    --sidebar-foreground: 240 5.3% 26.1%;
-    --sidebar-primary: 240 5.9% 10%;
-    --sidebar-primary-foreground: 0 0% 98%;
-    --sidebar-accent: 240 4.8% 95.9%;
-    --sidebar-accent-foreground: 240 5.9% 10%;
-    --sidebar-border: 220 13% 91%;
-    --sidebar-ring: 217.2 91.2% 59.8%;
+    --shadow-sm: 0 1px 2px hsl(154 35% 9% / 0.06);
+    --shadow-md: 0 1px 3px hsl(154 35% 9% / 0.08);
+    --shadow-lg: 0 6px 18px hsl(154 35% 9% / 0.08);
+    --shadow-glow: 0 1px 3px hsl(154 35% 9% / 0.12);
+
+    --sidebar-background: 0 0% 100%;
+    --sidebar-foreground: 154 35% 9%;
+    --sidebar-primary: 160 61% 15%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 120 17% 93%;
+    --sidebar-accent-foreground: 154 35% 9%;
+    --sidebar-border: 120 9% 87%;
+    --sidebar-ring: 151 78% 27%;
   }
 
   .dark {
-    --background: 222 47% 6%;
-    --foreground: 210 40% 98%;
-    --card: 222 47% 9%;
-    --card-foreground: 210 40% 98%;
-    --popover: 222 47% 9%;
-    --popover-foreground: 210 40% 98%;
-    --primary: 217 91% 60%;
-    --primary-foreground: 222 47% 11%;
-    --secondary: 217 32% 17%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 217 32% 17%;
-    --muted-foreground: 215 20% 65%;
-    --accent: 217 32% 17%;
-    --accent-foreground: 210 40% 98%;
-    --success: 142 71% 45%;
-    --success-foreground: 0 0% 100%;
-    --success-soft: 142 50% 15%;
-    --danger: 0 84% 60%;
-    --danger-foreground: 0 0% 100%;
-    --danger-soft: 0 50% 18%;
-    --destructive: 0 62% 30%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 217 32% 17%;
-    --input: 217 32% 17%;
-    --ring: 217 91% 60%;
+    --background: 153 29% 6%;
+    --foreground: 138 29% 93%;
+    --card: 154 28% 10%;
+    --card-foreground: 138 29% 93%;
+    --popover: 154 28% 10%;
+    --popover-foreground: 138 29% 93%;
+    --primary: 150 48% 48%;
+    --primary-foreground: 153 29% 6%;
+    --secondary: 152 25% 14%;
+    --secondary-foreground: 138 29% 93%;
+    --muted: 152 25% 14%;
+    --muted-foreground: 142 12% 65%;
+    --accent: 152 25% 14%;
+    --accent-foreground: 138 29% 93%;
+    --success: 154 69% 55%;
+    --success-foreground: 153 29% 6%;
+    --success-soft: 151 44% 14%;
+    --danger: 6 100% 73%;
+    --danger-foreground: 153 29% 6%;
+    --danger-soft: 7 43% 16%;
+    --warning: 42 77% 60%;
+    --destructive: 6 63% 46%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 154 28% 20%;
+    --input: 148 13% 42%;
+    --ring: 150 48% 48%;
+    --hero: 156 49% 17%;
+    --gradient-primary: linear-gradient(hsl(156 49% 17%), hsl(156 49% 17%));
+    --gradient-success: linear-gradient(hsl(154 69% 30%), hsl(154 69% 30%));
+    --gradient-danger: linear-gradient(hsl(6 63% 40%), hsl(6 63% 40%));
+    --gradient-card: linear-gradient(hsl(154 28% 10%), hsl(154 28% 10%));
+    --sidebar-background: 154 28% 10%;
+    --sidebar-foreground: 138 29% 93%;
+    --sidebar-accent: 152 25% 14%;
+    --sidebar-accent-foreground: 138 29% 93%;
+    --sidebar-border: 154 28% 20%;
   }
 }
 
@@ -101,8 +117,8 @@
   }
 
   html, body {
-    @apply bg-background text-foreground;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    @apply bg-background text-foreground font-sans;
+    font-feature-settings: "tnum" 1;
     overflow-x: hidden;
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;

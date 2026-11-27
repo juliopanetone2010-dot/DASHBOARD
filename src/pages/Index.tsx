@@ -983,7 +983,50 @@ const IndexInner = () => {
   const activeTabMeta = TABS.find((t) => t.value === activeTab) ?? TABS[0];
 
   return (
-    <div className="min-h-screen bg-background pb-20 md:pb-0">
+    <div className="min-h-screen bg-background pb-20 md:pb-0 md:flex md:items-start">
+      {/* Menu lateral (desktop): as 14 ferramentas ficam sempre à vista */}
+      <aside className="hidden md:block sticky top-0 h-screen w-[256px] shrink-0 p-3">
+        <div className="h-full flex flex-col gap-4 rounded-[22px] border border-border bg-card p-3 shadow-soft">
+          <div className="flex items-center gap-2.5 px-2 pt-1">
+            <div className="h-10 w-10 shrink-0 rounded-xl bg-hero flex items-center justify-center">
+              <BarChart3 className="h-5 w-5 text-white" />
+            </div>
+            <div className="min-w-0 leading-tight">
+              <p className="font-display text-[17px] font-bold tracking-tight truncate">ZORVIA LTDA</p>
+              <p className="text-xs text-muted-foreground truncate">{data.isGuest ? "modo livre" : user?.email ?? "—"}</p>
+            </div>
+          </div>
+          <nav aria-label="Ferramentas" className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-0.5">
+            {TABS.map((t) => {
+              const Icon = t.icon;
+              const active = activeTab === t.value;
+              return (
+                <button
+                  key={t.value}
+                  type="button"
+                  onClick={() => setActiveTab(t.value)}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "w-full flex items-center gap-3 rounded-xl px-3 min-h-[40px] text-sm text-left transition-colors",
+                    active ? "bg-hero text-white font-semibold" : "text-foreground hover:bg-accent",
+                  )}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{t.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+          <div className="rounded-2xl bg-secondary p-3 text-xs space-y-1.5">
+            <p className="font-semibold uppercase tracking-wide text-muted-foreground">Sincronização</p>
+            <p className="flex items-center gap-2">
+              <span className={cn("h-2 w-2 rounded-full", allSites.processingCount > 0 ? "bg-warning animate-pulse" : "bg-success")} />
+              {allSites.processingCount > 0 ? `Sincronizando ${allSites.processingCount} sites` : "Dados atualizados"}
+            </p>
+          </div>
+        </div>
+      </aside>
+      <div className="min-w-0 flex-1">
       <header className="border-b border-border bg-card/80 backdrop-blur-sm sticky top-0 z-20">
         <div className="w-full max-w-[3440px] mx-auto px-3 sm:px-4 lg:px-6 py-3 md:py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -1000,7 +1043,7 @@ const IndexInner = () => {
                     <div className="h-8 w-8 rounded-lg bg-gradient-primary flex items-center justify-center shadow-glow">
                       <BarChart3 className="h-4 w-4 text-primary-foreground" />
                     </div>
-                    <span>UDC COMPHANY</span>
+                    <span>ZORVIA LTDA</span>
                   </SheetTitle>
                 </SheetHeader>
                 <nav className="flex-1 overflow-y-auto p-2">
@@ -1085,13 +1128,12 @@ const IndexInner = () => {
               </SheetContent>
             </Sheet>
 
-            <div className="h-10 w-10 rounded-lg bg-gradient-primary flex items-center justify-center shadow-glow shrink-0">
-              <BarChart3 className="h-5 w-5 text-primary-foreground" />
+            <div className="h-10 w-10 rounded-lg bg-hero flex items-center justify-center shrink-0 md:hidden">
+              <BarChart3 className="h-5 w-5 text-white" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-base md:text-lg font-bold tracking-tight truncate">
-                <span className="md:hidden">{activeTabMeta.label}</span>
-                <span className="hidden md:inline">UDC COMPHANY</span>
+              <h1 className="font-display text-base md:text-xl font-bold tracking-tight truncate">
+                {activeTabMeta.label}
               </h1>
               <p className="text-[11px] md:text-xs text-muted-foreground truncate">
                 {data.isGuest ? "modo livre" : `logado: ${user?.email ?? "—"}`}
@@ -1177,7 +1219,8 @@ const IndexInner = () => {
 
       <main className="w-full max-w-[3440px] mx-auto px-2 sm:px-4 lg:px-6 py-2 md:py-5 space-y-4 md:space-y-6 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <div className="hidden md:block -mx-3 sm:mx-0 overflow-x-auto px-3 sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {/* Abas: no desktop o menu lateral faz esse papel; no celular, o menu do hambúrguer */}
+          <div className="hidden">
           <TabsList className="w-max md:w-auto flex-nowrap">
             {TABS.map((t) => {
               const Icon = t.icon;
@@ -1610,6 +1653,7 @@ const IndexInner = () => {
           <RefreshCw className={syncing || allSites.processingCount > 0 ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} />
           {syncing || allSites.processingCount > 0 ? "Aguarde" : "Atualizar"}
         </Button>
+      </div>
       </div>
     </div>
   );
