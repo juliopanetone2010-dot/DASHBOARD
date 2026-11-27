@@ -2,7 +2,7 @@
 // o Ads costuma estar ~1h na frente do GAM, então comparar o dia inteiro de gasto com a
 // receita que ainda não chegou derruba o ROI de hoje. Aqui devolvemos as duas séries por
 // hora e o corte (última hora completa do GAM) para somar os dois lados até o mesmo ponto.
-// Receita = AD_SERVER_REVENUE + AD_EXCHANGE_REVENUE (mesmo total do site_metrics_daily).
+// Receita = AD_EXCHANGE_REVENUE por hora (AD_SERVER_REVENUE + HOUR é recusado pelo GAM).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.95.0";
 import { corsHeaders } from "../_shared/cors.ts";
 import { getAccessTokenFor, devTokenFor } from "../_shared/google_api_set.ts";
@@ -121,19 +121,31 @@ Deno.serve(async (req) => {
   }
 });
 
+// Receita por hora: AD_EXCHANGE_REVENUE (AD_SERVER_REVENUE junto com HOUR é recusado pelo GAM com
+// INVALID_ARGUMENT). Se a primeira definição for recusada, tenta a mínima (só AdX), que sempre funciona.
 async function runHourReport(networkCode: string, accessToken: string, date: string): Promise<Array<{ hour: number; impressions: number; revenue: number }>> {
   const [year, month, day] = date.split("-").map(Number);
-  const reportDefinition = {
+  const base = {
     reportType: "HISTORICAL",
     dimensions: ["DATE", "HOUR"],
-    metrics: ["AD_SERVER_IMPRESSIONS", "AD_EXCHANGE_IMPRESSIONS", "ADSENSE_IMPRESSIONS", "AD_SERVER_REVENUE", "AD_EXCHANGE_REVENUE"],
     dateRange: { fixed: { startDate: { year, month, day }, endDate: { year, month, day } } },
-    timeZoneSource: "PUBLISHER",
   };
+  const attempts: Array<{ metrics: string[]; extra: Record<string, unknown> }> = [
+    { metrics: ["AD_EXCHANGE_IMPRESSIONS", "AD_EXCHANGE_REVENUE"], extra: { timeZoneSource: "PUBLISHER" } },
+    { metrics: ["AD_EXCHANGE_IMPRESSIONS", "AD_EXCHANGE_REVENUE"], extra: {} },
+  ];
   const auth = { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" };
-  const createRes = await fetch(`${GAM_BASE}/networks/${networkCode}/reports`, { method: "POST", headers: auth, body: JSON.stringify({ reportDefinition }) });
-  const createJson = await createRes.json();
-  if (!createRes.ok) throw new Error(`create failed: ${JSON.stringify(createJson)}`);
+  let createJson: any = null;
+  let lastErr = "";
+  for (const a of attempts) {
+    const reportDefinition = { ...base, metrics: a.metrics, ...a.extra };
+    const createRes = await fetch(`${GAM_BASE}/networks/${networkCode}/reports`, { method: "POST", headers: auth, body: JSON.stringify({ reportDefinition }) });
+    const j = await createRes.json();
+    if (createRes.ok) { createJson = j; break; }
+    lastErr = JSON.stringify(j);
+    console.error("[roi-hourly] create failed", networkCode, JSON.stringify(reportDefinition), lastErr);
+  }
+  if (!createJson) throw new Error(`create failed: ${lastErr}`);
   const runRes = await fetch(`${GAM_BASE}/${createJson.name}:run`, { method: "POST", headers: auth, body: "{}" });
   const runJson = await runRes.json();
   if (!runRes.ok) throw new Error(`run failed: ${JSON.stringify(runJson)}`);
@@ -163,11 +175,13 @@ async function runHourReport(networkCode: string, accessToken: string, date: str
       const hour = Number(dims[1]?.intValue ?? dims[1]?.stringValue ?? "");
       const m = r.metricValueGroups?.[0]?.primaryValues ?? [];
       const num = (v: any) => Number(v?.intValue ?? v?.doubleValue ?? 0);
-      // Dinheiro vem em micros.
-      if (Number.isFinite(hour)) out.push({ hour, impressions: num(m[0]) + num(m[1]) + num(m[2]), revenue: (num(m[3]) + num(m[4])) / 1e6 });
+      // [0] = impressões AdX, [1] = receita AdX (dinheiro vem em micros)
+      if (Number.isFinite(hour)) out.push({ hour, impressions: num(m[0]), revenue: num(m[1]) / 1e6 });
     }
     pageToken = rowsJson.nextPageToken;
   } while (pageToken);
+  // limpa o relatório criado (não acumula relatórios na rede)
+  await fetch(`${GAM_BASE}/${createJson.name}`, { method: "DELETE", headers: auth }).catch(() => {});
   return out;
 }
 

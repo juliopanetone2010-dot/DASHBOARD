@@ -40,7 +40,9 @@ export interface HourSummary {
   typicalRatio: number | null;
 }
 
-const COMPLETE = 0.85;
+// Régua da hora cheia: 85% com cliques do Ads; 70% com impressões do Ads (variam mais por hora).
+const COMPLETE_CLICKS = 0.85;
+const COMPLETE_IMPRESSIONS = 0.7;
 
 const toMap = (d?: LastHourInfo | null, key: "impressions" | "clicks" = "impressions") => {
   const m = new Map<number, number>();
@@ -52,11 +54,11 @@ const toMap = (d?: LastHourInfo | null, key: "impressions" | "clicks" = "impress
   return m;
 };
 
+const hasClicks = (ads?: LastHourInfo | null) => [...toMap(ads, "clicks").values()].some((v) => v > 0);
+
 /** Tráfego do Ads por hora: cliques quando a função devolve, senão impressões do Ads. */
 export function adsTraffic(ads?: LastHourInfo | null): Map<number, number> {
-  const clicks = toMap(ads, "clicks");
-  const hasClicks = [...clicks.values()].some((v) => v > 0);
-  return hasClicks ? clicks : toMap(ads, "impressions");
+  return hasClicks(ads) ? toMap(ads, "clicks") : toMap(ads, "impressions");
 }
 
 const recentRows = (today: Map<number, number>, isFull: (h: number) => boolean): HourRow[] => {
@@ -119,16 +121,24 @@ export function summarizeGam(
     if (gy > 0 && ty > 0) typical = gy / ty;
   }
 
-  const isFull = (h: number) => {
+  const threshold = hasClicks(ads) ? COMPLETE_CLICKS : COMPLETE_IMPRESSIONS;
+  const looksFull = (h: number) => {
     const g = today.get(h) ?? 0;
     const t = traffic.get(h) ?? 0;
     if (g <= 0) return false;
     if (!typical || t < 20) return true; // pouco tráfego (madrugada): não dá para medir, conta como cheia
-    return g / t >= typical * COMPLETE;
+    return g / t >= typical * threshold;
   };
 
+  // O GAM carrega as horas em ordem: só as 2 horas fechadas mais recentes podem estar "chegando".
+  // Hora com 3 h ou mais é sempre cheia. E se uma hora está cheia, todas as anteriores também estão.
   let lastFull: number | null = null;
-  for (let h = lastPossible; h >= 0; h--) if (isFull(h)) { lastFull = h; break; }
+  if (lastPossible >= 0) {
+    if (looksFull(lastPossible)) lastFull = lastPossible;
+    else if (lastPossible - 1 >= 0 && looksFull(lastPossible - 1)) lastFull = lastPossible - 1;
+    else if (lastPossible - 2 >= 0) lastFull = lastPossible - 2;
+  }
+  if (lastFull != null && today.size === 0) lastFull = null;
   const lateHours: number[] = [];
   if (lastFull != null) for (let h = lastFull + 1; h <= lastPossible; h++) lateHours.push(h);
 
@@ -137,7 +147,7 @@ export function summarizeGam(
     lastFullImpressions: lastFull != null ? today.get(lastFull) ?? 0 : 0,
     delay: lastFull != null ? Math.max(0, lastPossible - lastFull) : null,
     totalImpressions: total,
-    recent: recentRows(today, (h) => lastFull != null && h <= lastFull && isFull(h)),
+    recent: recentRows(today, (h) => lastFull != null && h <= lastFull),
     lateHours,
     typicalRatio: typical,
   };
@@ -177,13 +187,13 @@ function Row({ name, summary: sum, loading, error }: RowProps) {
       ) : (
         <>
           <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-            <span className="text-xs text-muted-foreground">Fechado até</span>
+            <span className="text-xs text-muted-foreground">Última hora cheia</span>
             <span className="font-display text-[22px] font-bold leading-none tabular-nums">
-              {lastFull != null ? hh((lastFull + 1) % 24) : "—"}
+              {lastFull != null ? `${hh(lastFull)}–${hh((lastFull + 1) % 24)}` : "—"}
             </span>
             {lastFull != null && (
               <span className="text-xs tabular-nums text-muted-foreground">
-                última hora cheia {hh(lastFull)}–{hh((lastFull + 1) % 24)}: <b className="text-[13px] font-bold text-foreground">{sum.lastFullImpressions.toLocaleString("pt-BR")}</b> impr.
+                <b className="text-[13px] font-bold text-foreground">{sum.lastFullImpressions.toLocaleString("pt-BR")}</b> impr. nessa hora
               </span>
             )}
           </div>
