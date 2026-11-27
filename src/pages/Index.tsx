@@ -1738,17 +1738,12 @@ const IndexInner = () => {
                   <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-5">
                     <ResultHero
                       className="col-span-2"
-                      {...(hourly.isTodayPreset && hourly.noDelay?.state === "ok"
-                        ? {
-                            period: `Hoje até ${String((hourly.noDelay.cutoff + 1) % 24).padStart(2, "0")}h (sem atraso)`,
-                            roi: hourly.noDelay.today.roi,
-                            profit: hourly.noDelay.today.profit,
-                            revenue: hourly.noDelay.today.revenue,
-                            spend: hourly.noDelay.today.spend,
-                            hasData: true,
-                            note: `Dia até agora: gasto ${fmtBRLShort(totals.spend)} · receita ${fmtBRLShort(revenueBrl)} (receita do GAM atrasada) · ROI ${fmtPercent(totals.roi)}`,
-                          }
-                        : { period: periodTag, roi: totals.roi, profit: totals.profit, revenue: revenueBrl, spend: totals.spend, hasData })}
+                      period={periodTag}
+                      roi={totals.roi}
+                      profit={totals.profit}
+                      revenue={revenueBrl}
+                      spend={totals.spend}
+                      hasData={hasData}
                       tag={roiDiff != null ? `${roiDiff >= 0 ? "▲" : "▼"} ${Math.abs(roiDiff).toFixed(1).replace(".", ",")} p.p. vs média 7d` : `ROAS ${totals.roas.toFixed(2).replace(".", ",")}x`}
                       title={
                         realGamRevenueNetDisplay > 0
