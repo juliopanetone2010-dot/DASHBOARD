@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   BarChart3, DollarSign, Plus, RefreshCw, TrendingDown,
-  TrendingUp, Wallet, Settings, Plug, LayoutDashboard, MapPin, Repeat, Globe, Bot, Sparkles, CalendarDays, Rocket, History, UserCog, Menu, Facebook, Check, ChevronDown, ArrowUpRight, Bell, SlidersHorizontal, ListOrdered, LayoutGrid,
+  TrendingUp, Wallet, Settings, Plug, LayoutDashboard, MapPin, Repeat, Globe, Bot, Sparkles, CalendarDays, Rocket, History, UserCog, Menu, Facebook, Check, ChevronDown, ArrowUpRight, Bell, SlidersHorizontal, ListOrdered, LayoutGrid, Gauge, Eye, MousePointerClick, ScanEye,
 } from "lucide-react";
 import { useCurrentRole } from "@/hooks/useCurrentRole";
 import { Button } from "@/components/ui/button";
@@ -26,8 +26,8 @@ import { RulesPanel } from "@/components/dashboard/RulesPanel";
 import { IntegrationsPanel } from "@/components/dashboard/IntegrationsPanel";
 import { FilterBar, presetFromRange, DATE_PRESETS, type DashboardFilters, type DatePresetKey } from "@/components/dashboard/FilterBar";
 import { TopBar, ZorviaMark, SitePicker, PeriodPills } from "@/components/dashboard/TopBar";
-import { LastHourStrip, PendingCard } from "@/components/dashboard/LastHourStrip";
-import { KpiCard, MiniStrip, ResultHero } from "@/components/dashboard/KpiCard";
+import { LastHourStrip, PendingCard, summarizeHours } from "@/components/dashboard/LastHourStrip";
+import { KpiCard, ResultHero, StatCard } from "@/components/dashboard/KpiCard";
 import { GlobalSiteSelector } from "@/components/dashboard/GlobalSiteSelector";
 import { FilterProvider, useDashboardFilters } from "@/contexts/FilterContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -355,6 +355,31 @@ const IndexInner = () => {
     refetchInterval: 5 * 60_000,
   });
 
+  // Mesmas consultas para ONTEM: servem de régua para saber se a hora de hoje já está completa.
+  const yesterdayBrt = new Date(Date.now() - 3 * 3600_000 - 86_400_000).toISOString().slice(0, 10);
+  const gamYesterdayQuery = useQuery<any>({
+    queryKey: ["gam-last-hour-yesterday", filters.siteId, yesterdayBrt],
+    queryFn: async () => {
+      const { data: res, error } = await supabase.functions.invoke<any>("gam-last-hour", { body: { site_id: filters.siteId, date: yesterdayBrt } });
+      if (error) throw error;
+      if (res?.error) throw new Error(String(res.error));
+      return res ?? {};
+    },
+    enabled: filters.siteId !== "all",
+    staleTime: 30 * 60_000,
+  });
+  const adsYesterdayQuery = useQuery<any>({
+    queryKey: ["ads-last-hour-yesterday", filters.siteId, yesterdayBrt],
+    queryFn: async () => {
+      const { data: res, error } = await supabase.functions.invoke<any>("ads-last-hour", { body: { site_id: filters.siteId, date: yesterdayBrt } });
+      if (error) throw error;
+      if (res?.error) throw new Error(String(res.error));
+      return res ?? {};
+    },
+    enabled: filters.siteId !== "all",
+    staleTime: 30 * 60_000,
+  });
+
   // Receita REAL do GAM no range exato (sem ampliar lookback). Usado pra mostrar o total verdadeiro
   // do Ad Manager no card "Receita", mesmo quando parte das impressões não foi atribuída via UTM.
   const siteRealRevenueQuery = useQuery<{
@@ -406,7 +431,7 @@ const IndexInner = () => {
     queryFn: async () => {
       const rows = await fetchAllRows<any>(() => {
         let q = supabase.from("site_metrics_daily")
-          .select("id, date, revenue_native, currency, site_id")
+          .select("id, date, revenue_native, currency, site_id, impressions, viewable_impressions, measurable_impressions")
           .gte("date", dailyWindow.from).lte("date", dailyWindow.to);
         if (filters.siteId !== "all") q = q.eq("site_id", filters.siteId);
         return q.order("date", { ascending: true }).order("id", { ascending: true });
@@ -416,6 +441,9 @@ const IndexInner = () => {
         revenue: Number(r.revenue_native ?? 0),
         currency: String(r.currency || "USD").toUpperCase(),
         siteId: String(r.site_id ?? ""),
+        impressions: Number(r.impressions ?? 0),
+        viewable: Number(r.viewable_impressions ?? 0),
+        measurable: Number(r.measurable_impressions ?? 0),
       }));
     },
     enabled: canUseRealGamTotals,
@@ -1016,10 +1044,10 @@ const IndexInner = () => {
 
   // Série diária em BRL: receita líquida (GAM real por site, ou atribuída quando não há GAM/filtro restritivo) e gasto.
   const dailySeries = useMemo(() => {
-    const map = new Map<string, { revenue: number; spend: number; attributed: number }>();
+    const map = new Map<string, { revenue: number; spend: number; attributed: number; clicks: number; impressions: number; grossBrl: number; viewable: number; measurable: number }>();
     const get = (d: string) => {
       let v = map.get(d);
-      if (!v) { v = { revenue: 0, spend: 0, attributed: 0 }; map.set(d, v); }
+      if (!v) { v = { revenue: 0, spend: 0, attributed: 0, clicks: 0, impressions: 0, grossBrl: 0, viewable: 0, measurable: 0 }; map.set(d, v); }
       return v;
     };
     const fallbackFactor = netFactorFor(filters.siteId !== "all" ? revSharePctBySite.get(filters.siteId) : undefined);
@@ -1027,6 +1055,7 @@ const IndexInner = () => {
       const v = get(m.date);
       const spend = Number(m.spend) || 0;
       v.spend += spend;
+      v.clicks += Number(m.clicks) || 0;
       // m.profit = receita bruta (BRL) − gasto
       v.attributed += (Number(m.profit) + spend) * fallbackFactor;
     }
@@ -1035,11 +1064,16 @@ const IndexInner = () => {
     if (hasGam) {
       for (const r of gam!) {
         const grossBrl = r.currency === "BRL" ? r.revenue : r.revenue * usdBrl;
-        get(r.date).revenue += grossBrl * netFactorFor(revSharePctBySite.get(r.siteId));
+        const d = get(r.date);
+        d.revenue += grossBrl * netFactorFor(revSharePctBySite.get(r.siteId));
+        d.grossBrl += grossBrl;
+        d.impressions += r.impressions;
+        d.viewable += r.viewable;
+        d.measurable += r.measurable;
       }
     }
-    const out = new Map<string, { revenue: number; spend: number }>();
-    for (const [d, v] of map) out.set(d, { revenue: hasGam ? v.revenue : v.attributed, spend: v.spend });
+    const out = new Map<string, { revenue: number; spend: number; clicks: number; impressions: number; grossBrl: number; viewable: number; measurable: number }>();
+    for (const [d, v] of map) out.set(d, { revenue: hasGam ? v.revenue : v.attributed, spend: v.spend, clicks: v.clicks, impressions: v.impressions, grossBrl: v.grossBrl, viewable: v.viewable, measurable: v.measurable });
     return out;
   }, [filtered.metricsAllDates, dailyGamQuery.data, canUseRealGamTotals, usdBrl, revSharePctBySite, filters.siteId]);
 
@@ -1053,11 +1087,29 @@ const IndexInner = () => {
   const day7 = sumDays(brtDaysAgo(7), brtDaysAgo(1));
   const day30 = sumDays(brtDaysAgo(30), brtDaysAgo(1));
 
+  // Séries dos últimos 14 dias (até o fim do período) para os minigráficos dos cartões
+  const sparks = useMemo(() => {
+    const end = range.to < brtToday ? range.to : brtToday;
+    const dates: string[] = [];
+    for (let i = 13; i >= 0; i--) dates.push(new Date(Date.parse(`${end}T12:00:00Z`) - i * 86_400_000).toISOString().slice(0, 10));
+    const at = (d: string) => dailySeries.get(d);
+    return {
+      revenue: dates.map((d) => at(d)?.revenue ?? 0),
+      spend: dates.map((d) => at(d)?.spend ?? 0),
+      impressions: dates.map((d) => at(d)?.impressions ?? 0),
+      ecpm: dates.map((d) => { const v = at(d); return v && v.impressions > 0 ? (v.grossBrl / v.impressions) * 1000 : 0; }),
+      cpc: dates.map((d) => { const v = at(d); return v && v.clicks > 0 ? v.spend / v.clicks : 0; }),
+      viewability: dates.map((d) => { const v = at(d); return v && v.measurable > 0 ? (v.viewable / v.measurable) * 100 : 0; }),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dailySeries, range.to, brtToday]);
+  const periodClicks = filtered.metrics.reduce((s, m) => s + (Number(m.clicks) || 0), 0);
+
   const dinamicaDays = useMemo(() => {
     const from = filters.fromDate || brtDaysAgo(29);
     const to = filters.toDate || brtToday;
     const days: Array<{ date: string; revenue: number; spend: number }> = [];
-    for (const [date, v] of dailySeries) if (date >= from && date <= to) days.push({ date, ...v });
+    for (const [date, v] of dailySeries) if (date >= from && date <= to) days.push({ date, revenue: v.revenue, spend: v.spend });
     return days;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dailySeries, filters.fromDate, filters.toDate, brtToday]);
@@ -1448,19 +1500,15 @@ const IndexInner = () => {
 
                   {(() => {
                 const gamPending = (() => {
-                        // Quanto ainda falta entrar no GAM: média de impressões/hora de hoje × horas de atraso × eCPM líquido.
-                        const g = gamLastHourQuery.data as any;
-                        const last = g?.lastHour;
-                        const total = Number(g?.totalImpressions ?? 0);
-                        if (typeof last !== "number" || total <= 0) return null;
-                        const nowHour = new Date(Date.now() - 3 * 3600_000).getUTCHours();
-                        const hours = Math.max(0, nowHour - 1 - last);
-                        const impressions = (total / (last + 1)) * hours;
-                        const sm = siteMetricsQuery.data;
-                        const ecpm = Number(sm?.ecpmNative ?? 0);
-                        const ecpmBrl = sm?.currency === "BRL" ? ecpm : ecpm * usdBrl;
-                        const valueBRL = (impressions / 1000) * ecpmBrl * selectedNetFactor;
-                        return { impressions, valueBRL, hours };
+                  // O que falta entrar no GAM: impressões que faltam nas horas atrasadas (vs mesma hora de ontem) × eCPM líquido.
+                  const sum = summarizeHours(gamLastHourQuery.data as any, gamYesterdayQuery.data as any);
+                  if (sum.delay == null || sum.delay <= 0) return null;
+                  const impressions = sum.missingImpressions;
+                  const sm = siteMetricsQuery.data;
+                  const ecpm = Number(sm?.ecpmNative ?? 0);
+                  const ecpmBrl = sm?.currency === "BRL" ? ecpm : ecpm * usdBrl;
+                  const valueBRL = (impressions / 1000) * ecpmBrl * selectedNetFactor;
+                  return { impressions, valueBRL, hours: sum.delay };
                 })();
                     const includesToday = range.to >= brtToday;
                     const projection = gamPending && includesToday && totals.spend > 0
@@ -1475,10 +1523,11 @@ const IndexInner = () => {
                           gam={{
                             name: "Ad Manager (GAM)",
                             data: gamLastHourQuery.data as any,
+                            yesterday: gamYesterdayQuery.data as any,
                             loading: gamLastHourQuery.isLoading && filters.siteId !== "all",
                             error: gamLastHourQuery.isError,
                           }}
-                          ads={{ name: "Google Ads", data: adsLastHourQuery.data as any, loading: adsLastHourQuery.isLoading && filters.siteId !== "all", error: adsLastHourQuery.isError }}
+                          ads={{ name: "Google Ads", data: adsLastHourQuery.data as any, yesterday: adsYesterdayQuery.data as any, loading: adsLastHourQuery.isLoading && filters.siteId !== "all", error: adsLastHourQuery.isError }}
                         />
                         </div>
                         {showPending && <PendingCard pending={gamPending!} projection={projection} />}
@@ -1561,6 +1610,9 @@ const IndexInner = () => {
                       ]}
                     />
                     <KpiCard
+                      icon={DollarSign}
+                      spark={sparks.revenue}
+                      sparkTone="green"
                       label="Receita"
                       src={isBrlSite ? "Ad Manager · líquida" : `Ad Manager · líquida · ${fmtUSD(realGamRevenueNetDisplay > 0 ? realGamRevenueNetDisplay : attributedRevenueNetDisplay)}`}
                       value={fmtBRLShort(revenueBrl)}
@@ -1572,6 +1624,9 @@ const IndexInner = () => {
                       ]}
                     />
                     <KpiCard
+                      icon={Wallet}
+                      spark={sparks.spend}
+                      sparkTone="slate"
                       label="Gasto"
                       src={`Google Ads · ${engine?.aggregates.length ?? 0} campanha(s)`}
                       value={fmtBRLShort(totals.spend)}
@@ -1608,26 +1663,61 @@ const IndexInner = () => {
               )}
             </section>
 
-            {siteMetricsQuery.data && (
-              <MiniStrip
-                items={[
-                  {
-                    label: "Viewability",
-                    src: "GAM",
-                    sub: "Active View",
-                    value: `${siteMetricsQuery.data.viewability.toFixed(1).replace(".", ",")}%`,
-                  },
-                  {
-                    label: "eCPM",
-                    src: "GAM",
-                    sub: `${siteMetricsQuery.data.impressions.toLocaleString("pt-BR")} impressões`,
-                    value: siteMetricsQuery.data.currency === "BRL"
-                      ? fmtCurrency(siteMetricsQuery.data.ecpmNative)
-                      : fmtUSD(siteMetricsQuery.data.ecpmNative),
-                  },
-                ]}
-              />
-            )}
+            {/* Indicadores do Ad Manager / Ads, cada um com minigráfico de 14 dias */}
+            {(() => {
+              // variação: média dos últimos 7 dias vs 7 dias anteriores (ignora dias zerados)
+              const delta = (vals: number[], higherIsBetter = true) => {
+                const avg = (a: number[]) => { const v = a.filter((x) => x > 0); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : 0; };
+                const prev = avg(vals.slice(0, 7)), cur = avg(vals.slice(7));
+                if (!prev || !cur) return null;
+                const d = ((cur - prev) / prev) * 100;
+                if (Math.abs(d) < 0.5) return { text: "estável", tone: "neutral" as const };
+                const good = higherIsBetter ? d > 0 : d < 0;
+                return { text: `${d > 0 ? "↑" : "↓"} ${Math.abs(d).toFixed(0)}%`, tone: (good ? "pos" : "neg") as "pos" | "neg" };
+              };
+              const sm = siteMetricsQuery.data;
+              const cpc = periodClicks > 0 ? totals.spend / periodClicks : 0;
+              return (
+                <section className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-5">
+                  <StatCard
+                    icon={Gauge}
+                    tone="lime"
+                    label="eCPM"
+                    value={sm ? (sm.currency === "BRL" ? fmtCurrency(sm.ecpmNative) : fmtUSD(sm.ecpmNative)) : "—"}
+                    sub={sm ? (sm.currency === "BRL" ? "por mil impressões" : `≈ ${fmtCurrency(sm.ecpmNative * usdBrl)} por mil`) : "sem dado no período"}
+                    spark={sparks.ecpm}
+                    delta={delta(sparks.ecpm)}
+                  />
+                  <StatCard
+                    icon={Eye}
+                    tone="green"
+                    label="Impressões"
+                    value={sm ? sm.impressions.toLocaleString("pt-BR") : "—"}
+                    sub="GAM · no período"
+                    spark={sparks.impressions}
+                    delta={delta(sparks.impressions)}
+                  />
+                  <StatCard
+                    icon={MousePointerClick}
+                    tone="slate"
+                    label="CPC médio"
+                    value={cpc > 0 ? fmtCurrency(cpc) : "—"}
+                    sub={periodClicks > 0 ? `${periodClicks.toLocaleString("pt-BR")} cliques` : "sem cliques no período"}
+                    spark={sparks.cpc}
+                    delta={delta(sparks.cpc, false)}
+                  />
+                  <StatCard
+                    icon={ScanEye}
+                    tone="amber"
+                    label="Viewability"
+                    value={sm ? `${sm.viewability.toFixed(1).replace(".", ",")}%` : "—"}
+                    sub="GAM · Active View"
+                    spark={sparks.viewability}
+                    delta={delta(sparks.viewability)}
+                  />
+                </section>
+              );
+            })()}
 
             {/* Gráfico + Alertas lado a lado */}
             <section className="grid grid-cols-1 gap-3 lg:grid-cols-12 lg:gap-5">

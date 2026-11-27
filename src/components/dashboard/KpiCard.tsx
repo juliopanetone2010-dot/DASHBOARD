@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Minus, Plus } from "lucide-react";
+import { useEffect, useId, useState } from "react";
+import { Minus, Plus, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fmtBRLShort, fmtPercent } from "@/lib/format";
 
@@ -14,6 +14,49 @@ export interface KpiLine {
 const toneInk = (t: Tone | undefined) =>
   t === "pos" ? "text-success" : t === "neg" ? "text-danger" : "text-foreground";
 
+type SparkTone = "green" | "slate" | "lime" | "amber";
+const SPARK: Record<SparkTone, { line: string; fill: string }> = {
+  green: { line: "hsl(var(--pos-bar))", fill: "hsl(var(--pos-bar) / .16)" },
+  slate: { line: "hsl(var(--slate))", fill: "hsl(var(--slate) / .14)" },
+  lime: { line: "hsl(var(--hero))", fill: "hsl(var(--lime) / .55)" },
+  amber: { line: "hsl(var(--warning))", fill: "hsl(var(--warning) / .14)" },
+};
+
+/** Minigráfico de área (sem eixos) para os cartões. O último ponto ganha uma bolinha. */
+export function Sparkline({ values, tone = "green", className }: { values: number[]; tone?: SparkTone; className?: string }) {
+  const id = useId();
+  const pts = values.filter((v) => Number.isFinite(v));
+  if (pts.length < 2 || pts.every((v) => v === 0)) return null;
+  const W = 120, H = 36, P = 3;
+  const min = Math.min(...pts), max = Math.max(...pts);
+  const span = max - min || 1;
+  const x = (i: number) => P + (i / (pts.length - 1)) * (W - 2 * P);
+  const y = (v: number) => P + (1 - (v - min) / span) * (H - 2 * P);
+  const line = pts.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const area = `${line} L${x(pts.length - 1).toFixed(1)},${H} L${x(0).toFixed(1)},${H} Z`;
+  const c = SPARK[tone];
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true" className={cn("h-9 w-full", className)}>
+      <defs>
+        <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0%" stopColor={c.fill} />
+          <stop offset="100%" stopColor="transparent" />
+        </linearGradient>
+      </defs>
+      <path d={area} fill={`url(#${id})`} />
+      <path d={line} fill="none" stroke={c.line} strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+      <circle cx={x(pts.length - 1)} cy={y(pts[pts.length - 1])} r="2.6" fill={c.line} />
+    </svg>
+  );
+}
+
+const ICON_TILE: Record<SparkTone, string> = {
+  green: "bg-success-soft text-success",
+  slate: "bg-secondary text-foreground",
+  lime: "bg-lime text-hero",
+  amber: "bg-warning-soft text-warning",
+};
+
 interface KpiCardProps {
   label: string;
   src?: string;
@@ -22,16 +65,26 @@ interface KpiCardProps {
   tag?: { text: string; tone: Tone } | null;
   lines: KpiLine[];
   title?: string;
+  icon?: LucideIcon;
+  spark?: number[];
+  sparkTone?: SparkTone;
 }
 
-/** Cartão secundário (Receita, Gasto): sempre branco; a cor vai só no número e na etiqueta. */
-export function KpiCard({ label, src, value, tone, tag, lines, title }: KpiCardProps) {
+/** Cartão secundário (Receita, Gasto): branco, com ícone, minigráfico de 14 dias e linhas Ontem/7/30. */
+export function KpiCard({ label, src, value, tone, tag, lines, title, icon: Icon, spark, sparkTone = "green" }: KpiCardProps) {
   return (
-    <div title={title} className="flex min-w-0 flex-col gap-2 rounded-[18px] border border-border bg-card p-4 md:gap-3 md:rounded-[22px] md:p-5">
+    <div title={title} className="flex min-w-0 flex-col gap-2 rounded-[18px] border border-border bg-card p-4 transition-shadow hover:shadow-lifted md:gap-3 md:rounded-[22px] md:p-5">
       <div className="flex items-start justify-between gap-2">
-        <span className="min-w-0 leading-tight">
-          <span className="block text-[13px] font-semibold md:text-sm">{label}</span>
-          {src && <span className="hidden truncate text-xs text-muted-foreground md:block">{src}</span>}
+        <span className="flex min-w-0 items-center gap-2.5">
+          {Icon && (
+            <span className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-xl", ICON_TILE[sparkTone])} aria-hidden="true">
+              <Icon className="h-[18px] w-[18px]" />
+            </span>
+          )}
+          <span className="min-w-0 leading-tight">
+            <span className="block text-[13px] font-semibold md:text-sm">{label}</span>
+            {src && <span className="hidden truncate text-xs text-muted-foreground md:block">{src}</span>}
+          </span>
         </span>
         {tag && (
           <span
@@ -45,6 +98,7 @@ export function KpiCard({ label, src, value, tone, tag, lines, title }: KpiCardP
         )}
       </div>
       <span className={cn("font-display text-[22px] font-bold leading-none tabular-nums tracking-tight md:text-[28px]", toneInk(tone))}>{value}</span>
+      {spark && <Sparkline values={spark} tone={sparkTone} className="-mb-1" />}
       {lines.length > 0 && (
         <div className="flex w-full flex-col gap-0.5 border-t border-border pt-2 md:pt-3">
           {lines.map((ln) => (
@@ -215,6 +269,47 @@ export function MiniStrip({ items }: { items: Array<{ label: string; src?: strin
           <span className="truncate whitespace-nowrap font-display text-[17px] font-bold tabular-nums md:text-[19px]">{m.value}</span>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Cartão pequeno de indicador (eCPM, impressões, CPC, viewability) com ícone, valor e minigráfico. */
+export function StatCard({ label, value, sub, icon: Icon, spark, tone = "green", delta }: {
+  label: string;
+  value: string;
+  sub?: string;
+  icon: LucideIcon;
+  spark?: number[];
+  tone?: SparkTone;
+  delta?: { text: string; tone: Tone } | null;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5 rounded-[18px] border border-border bg-card p-3.5 transition-shadow hover:shadow-lifted md:rounded-[22px] md:p-4">
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-lg", ICON_TILE[tone])} aria-hidden="true">
+            <Icon className="h-4 w-4" />
+          </span>
+          <span className="truncate text-xs font-semibold">{label}</span>
+        </span>
+        {delta && (
+          <span
+            className={cn(
+              "inline-flex h-5 shrink-0 items-center rounded-full px-1.5 text-[11px] font-bold",
+              delta.tone === "pos" ? "bg-success-soft text-success" : delta.tone === "neg" ? "bg-danger-soft text-danger" : "bg-secondary text-muted-foreground",
+            )}
+          >
+            {delta.text}
+          </span>
+        )}
+      </div>
+      <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between sm:gap-2">
+        <span className="min-w-0 leading-tight">
+          <span className="block font-display text-[20px] font-bold tabular-nums md:text-[24px]">{value}</span>
+          {sub && <span className="block truncate text-xs text-muted-foreground">{sub}</span>}
+        </span>
+        {spark && <Sparkline values={spark} tone={tone} className="h-8 w-full shrink-0 sm:w-[44%] sm:max-w-[120px]" />}
+      </div>
     </div>
   );
 }
