@@ -26,6 +26,7 @@ import { RulesPanel } from "@/components/dashboard/RulesPanel";
 import { IntegrationsPanel } from "@/components/dashboard/IntegrationsPanel";
 import { FilterBar, presetFromRange, DATE_PRESETS, type DashboardFilters, type DatePresetKey } from "@/components/dashboard/FilterBar";
 import { TopBar, ZorviaMark, SitePicker, PeriodPills } from "@/components/dashboard/TopBar";
+import { LastHourStrip } from "@/components/dashboard/LastHourStrip";
 import { KpiCard, MiniStrip, ResultHero } from "@/components/dashboard/KpiCard";
 import { GlobalSiteSelector } from "@/components/dashboard/GlobalSiteSelector";
 import { FilterProvider, useDashboardFilters } from "@/contexts/FilterContext";
@@ -1393,14 +1394,13 @@ const IndexInner = () => {
 
                   {/* Linha de status (frescor dos dados) + ajustes */}
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
-                    <span className={cn(item, "md:hidden")} title={adsAt ? `Google Ads sincronizado em ${new Date(adsAt).toLocaleString("pt-BR")}` : "Sem registro de sincronização do Google Ads"}>
+                    <span className={item} title={adsAt ? `Google Ads sincronizado em ${new Date(adsAt).toLocaleString("pt-BR")}` : "Sem registro de sincronização do Google Ads"}>
                       {dot(adsLate)} Ads {adsAt ? fmtFresh(adsAt) : "—"}
                     </span>
-                    <span className={cn(item, "md:hidden")} title={gamInfo?.label ?? undefined}>
+                    <span className={item} title={gamInfo?.label ?? undefined}>
                       {dot(gamLate)} GAM até {gamDate ? br(gamDate).slice(0, 5) : "—"}
-                      {filters.siteId !== "all" && gamLastHourQuery.data?.label ? ` · ${gamLastHourQuery.data.label}` : ""}
                     </span>
-                    <span className={cn(item, "md:hidden")} title={fxSource ? `Fonte: ${fxSource}${fxUpdatedAt ? ` · ${fmtFresh(fxUpdatedAt)}` : ""}` : undefined}>
+                    <span className={item} title={fxSource ? `Fonte: ${fxSource}${fxUpdatedAt ? ` · ${fmtFresh(fxUpdatedAt)}` : ""}` : undefined}>
                       {dot(fxLate)} US$ 1 = R$ {usdBrl.toFixed(4).replace(".", ",")}
                     </span>
                     <span className={cn(item, "hidden sm:inline-flex")}>GAM líquido −{revSharePctLabel} · {isBrlSite ? "BRL nativo" : "USD nativo"}</span>
@@ -1445,6 +1445,12 @@ const IndexInner = () => {
                       </Popover>
                     </span>
                   </div>
+
+                  <LastHourStrip
+                    siteSelected={filters.siteId !== "all"}
+                    gam={{ name: "Ad Manager (GAM)", data: gamLastHourQuery.data as any, loading: gamLastHourQuery.isLoading && filters.siteId !== "all", error: gamLastHourQuery.isError }}
+                    ads={{ name: "Google Ads", data: adsLastHourQuery.data as any, loading: adsLastHourQuery.isLoading && filters.siteId !== "all", error: adsLastHourQuery.isError }}
+                  />
 
                   <div className={cn(!showFilters && "hidden")}>
                     <FilterBar
