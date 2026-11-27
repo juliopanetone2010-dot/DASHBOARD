@@ -19,7 +19,8 @@ import { DashboardErrorBoundary } from "@/components/dashboard/DashboardErrorBou
 import { MetricCard } from "@/components/dashboard/MetricCard";
 import { AlertsPanel } from "@/components/dashboard/AlertsPanel";
 import { CampaignsRanking, PlacementsRanking } from "@/components/dashboard/Rankings";
-import { RoiChart } from "@/components/dashboard/RoiChart";
+import { DinamicaChart } from "@/components/dashboard/DinamicaChart";
+import { MetaRoiCard } from "@/components/dashboard/MetaRoiCard";
 import { CampaignsTable } from "@/components/dashboard/CampaignsTable";
 import { RulesPanel } from "@/components/dashboard/RulesPanel";
 import { IntegrationsPanel } from "@/components/dashboard/IntegrationsPanel";
@@ -1235,6 +1236,18 @@ const IndexInner = () => {
 
           <TabsContent value="dashboard" className="space-y-6 mt-6">
             <DashboardErrorBoundary tabName="Dashboard">
+            <div>
+              <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight">Visão geral</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Google Ads → Ad Manager · {selectedSite?.name ?? "Todos os sites"} ·{" "}
+                {(() => {
+                  const br = (d: string) => d.slice(0, 10).split("-").reverse().join("/");
+                  if (!filters.fromDate && !filters.toDate) return "Todo o período";
+                  if (filters.fromDate && (!filters.toDate || filters.toDate === filters.fromDate)) return br(filters.fromDate);
+                  return `${filters.fromDate ? br(filters.fromDate) : "início"} a ${filters.toDate ? br(filters.toDate) : "hoje"}`;
+                })()}
+              </p>
+            </div>
             <FilterBar
               filters={filters}
               onChange={handleFilterChange}
@@ -1256,7 +1269,7 @@ const IndexInner = () => {
               const adsAt = adsFreshnessQuery.data ?? null;
               const gamInfo = gamFreshnessQuery.data;
               return (
-                <div className="rounded-lg border border-border bg-card/40 px-3 py-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[10px] sm:text-xs">
+                <div className="rounded-[22px] border border-border bg-card px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
                   <div className="flex items-center gap-1.5">
                     <span className="h-2 w-2 rounded-full bg-primary shrink-0" />
                     <span className="text-muted-foreground">Google Ads:</span>
@@ -1374,12 +1387,6 @@ const IndexInner = () => {
             <section className="space-y-4">
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                 <MetricCard
-                  label="Gasto (Google Ads)"
-                  value={fmtCurrency(totals.spend)}
-                  icon={Wallet}
-                  hint={`${engine?.aggregates.length ?? 0} campanha(s) · BRL`}
-                />
-                <MetricCard
                   label={false ? "Receita ESTIMADA (Ad Manager)" : "Receita (Ad Manager)"}
                   value={fmtRevenue(realGamRevenueNetDisplay > 0 ? realGamRevenueNetDisplay : attributedRevenueNetDisplay)}
                   icon={DollarSign}
@@ -1391,6 +1398,12 @@ const IndexInner = () => {
                         ? `GAM líquido (bruto ${fmtRevenue(realGamRevenueGrossDisplay)} −${revSharePctLabel}) · atribuído: ${fmtRevenue(attributedRevenueNetDisplay)} (${attributionPct.toFixed(0)}%) · push ${fmtRevenue(extraPushDisplay)} · outras ${fmtRevenue(extraOtherDisplay)}`
                         : `Google + Push + Outras · push ${fmtRevenue(extraPushDisplay)} · outras ${fmtRevenue(extraOtherDisplay)}`
                   }
+                />
+                <MetricCard
+                  label="Gasto (Google Ads)"
+                  value={fmtCurrency(totals.spend)}
+                  icon={Wallet}
+                  hint={`${engine?.aggregates.length ?? 0} campanha(s) · BRL`}
                 />
                 <MetricCard
                   label={false ? "Lucro ESTIMADO" : "Lucro"}
@@ -1433,12 +1446,14 @@ const IndexInner = () => {
             {siteMetricsQuery.data && (
               <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                 <MetricCard
+                  compact
                   label="Viewability (GAM)"
                   value={`${siteMetricsQuery.data.viewability.toFixed(1)}%`}
                   icon={BarChart3}
                   hint="Active View · viewable / measurable"
                 />
                 <MetricCard
+                  compact
                   label="eCPM (GAM)"
                   value={
                     siteMetricsQuery.data.currency === "BRL"
@@ -1451,12 +1466,14 @@ const IndexInner = () => {
                   hint={`${siteMetricsQuery.data.currency === "GAM" ? "USD equivalente" : `${siteMetricsQuery.data.currency} nativo`} · ${siteMetricsQuery.data.impressions.toLocaleString("pt-BR")} impressões`}
                 />
                 <MetricCard
+                  compact
                   label="Moeda base"
                   value={filters.siteId === "all" ? "Misto" : "BRL"}
                   icon={Globe}
                   hint={filters.siteId === "all" ? `Todos os sites · taxa USD→BRL ${usdBrl.toFixed(4)}` : `Original: ${selectedSite?.gam_currency ?? "USD"} · taxa USD→BRL ${usdBrl.toFixed(4)}`}
                 />
                 <MetricCard
+                  compact
                   label="Site"
                   value={selectedSite?.name ?? "Todos"}
                   icon={MapPin}
@@ -1464,11 +1481,12 @@ const IndexInner = () => {
                 />
               </section>
             )}
+            <DinamicaChart metrics={filtered.metrics} />
             <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
               <div className="lg:col-span-2">
-                <RoiChart metrics={filtered.metrics} />
+                <AlertsPanel alerts={data.alerts} onAcknowledge={handleAcknowledge} />
               </div>
-              <AlertsPanel alerts={data.alerts} onAcknowledge={handleAcknowledge} />
+              <MetaRoiCard roi={totals.roi} />
             </section>
 
             {/* Linha 3: rankings */}
@@ -1480,7 +1498,7 @@ const IndexInner = () => {
 
             {/* Visão por segmento */}
             <section className="space-y-3">
-              <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+              <h2 className="font-display text-xl font-bold tracking-tight">
                 Análise por segmento
               </h2>
               <SegmentTabs
@@ -1498,7 +1516,7 @@ const IndexInner = () => {
             {/* Tabela de campanhas */}
             <section className="space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+                <h2 className="font-display text-xl font-bold tracking-tight">
                   Campanhas
                 </h2>
                 <span className="text-xs text-muted-foreground">

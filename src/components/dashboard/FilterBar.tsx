@@ -138,23 +138,27 @@ export function FilterBar({ filters, onChange, googleAccounts, sites, campaigns,
   };
 
   return (
-    <div className="rounded-xl border border-border bg-card p-2 sm:p-3 shadow-elegant space-y-2 sm:space-y-3">
-      <div className="flex flex-wrap items-center gap-1">
-        <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground pr-1">
-          <Zap className="h-3 w-3" /> Período
+    <div className="rounded-[22px] border border-border bg-card p-3 sm:p-4 shadow-soft space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-muted-foreground pr-1">
+          <Zap className="h-3.5 w-3.5" /> Período
         </div>
-        <div className="flex flex-wrap gap-1">
+        <div className="inline-flex flex-wrap gap-0.5 rounded-full bg-secondary p-1">
           {DATE_PRESETS.map((p) => (
-            <Button
+            <button
               key={p.key}
               type="button"
-              size="sm"
-              variant={activePreset === p.key ? "default" : "outline"}
+              aria-pressed={activePreset === p.key}
               onClick={() => applyPreset(p.key)}
-              className="h-7 px-2 text-[10px] sm:text-xs"
+              className={cn(
+                "h-8 rounded-full px-3.5 text-xs sm:text-sm transition-colors",
+                activePreset === p.key
+                  ? "bg-primary text-primary-foreground font-semibold shadow-soft"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
             >
               {p.label}
-            </Button>
+            </button>
           ))}
         </div>
       </div>
@@ -165,10 +169,10 @@ export function FilterBar({ filters, onChange, googleAccounts, sites, campaigns,
         </div>
 
         <div className="space-y-1">
-          <label className="text-[11px] uppercase tracking-wider text-muted-foreground">Conta Ads</label>
+          <label className="text-xs uppercase tracking-wider text-muted-foreground">Conta Ads</label>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button type="button" variant="outline" className="h-8 w-[160px] sm:w-[210px] justify-between gap-2 px-2 text-xs font-normal">
+              <Button type="button" variant="outline" className="h-9 w-[160px] sm:w-[210px] justify-between gap-2 px-3 text-xs font-normal rounded-full">
                 <span className="truncate">{accountLabel}</span>
                 <ChevronDown className="h-3.5 w-3.5 opacity-70" />
               </Button>
@@ -212,9 +216,9 @@ export function FilterBar({ filters, onChange, googleAccounts, sites, campaigns,
         </div>
 
         <div className="space-y-1">
-          <label className="text-[11px] uppercase tracking-wider text-muted-foreground">Site</label>
+          <label className="text-xs uppercase tracking-wider text-muted-foreground">Site</label>
           <Select value={filters.siteId} onValueChange={handleSiteChange}>
-            <SelectTrigger className="h-8 w-[140px] sm:w-[180px] text-xs"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="h-9 rounded-full w-[140px] sm:w-[180px] text-xs"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Todos os sites</SelectItem>
               {sites.map((s) => (
@@ -225,9 +229,9 @@ export function FilterBar({ filters, onChange, googleAccounts, sites, campaigns,
         </div>
 
         <div className="space-y-1">
-          <label className="text-[11px] uppercase tracking-wider text-muted-foreground">Campanha</label>
+          <label className="text-xs uppercase tracking-wider text-muted-foreground">Campanha</label>
           <Select value={filters.campaignId} onValueChange={(v) => set("campaignId", v)}>
-            <SelectTrigger className="h-8 w-[160px] sm:w-[200px] text-xs"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="h-9 rounded-full w-[160px] sm:w-[200px] text-xs"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Todas as campanhas</SelectItem>
               {campaigns.map((c) => (
@@ -240,17 +244,17 @@ export function FilterBar({ filters, onChange, googleAccounts, sites, campaigns,
         </div>
 
         <div className="space-y-1">
-          <label className="text-[11px] uppercase tracking-wider text-muted-foreground">De</label>
+          <label className="text-xs uppercase tracking-wider text-muted-foreground">De</label>
             <Input
-              type="date" className="h-8 w-[120px] sm:w-[150px] text-xs"
+              type="date" className="h-9 rounded-full w-[120px] sm:w-[150px] text-xs"
             value={filters.fromDate}
             onChange={(e) => set("fromDate", e.target.value)}
           />
         </div>
         <div className="space-y-1">
-          <label className="text-[11px] uppercase tracking-wider text-muted-foreground">Até</label>
+          <label className="text-xs uppercase tracking-wider text-muted-foreground">Até</label>
             <Input
-              type="date" className="h-8 w-[120px] sm:w-[150px] text-xs"
+              type="date" className="h-9 rounded-full w-[120px] sm:w-[150px] text-xs"
             value={filters.toDate}
             onChange={(e) => set("toDate", e.target.value)}
           />

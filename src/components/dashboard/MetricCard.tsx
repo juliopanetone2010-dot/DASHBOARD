@@ -4,52 +4,67 @@ import { LucideIcon } from "lucide-react";
 interface MetricCardProps {
   label: string;
   value: string;
-  icon: LucideIcon;
+  icon?: LucideIcon;
+  /** primary = cartão de destaque (verde-floresta); success/danger = cartão branco com número verde/vermelho */
   variant?: "default" | "success" | "danger" | "primary";
   hint?: string;
+  /** compacto: usado na faixa de indicadores secundários */
+  compact?: boolean;
 }
 
-const variantStyles: Record<NonNullable<MetricCardProps["variant"]>, string> = {
-  default: "bg-card",
-  primary: "bg-gradient-primary text-primary-foreground border-transparent shadow-glow",
-  success: "bg-gradient-success text-success-foreground border-transparent",
-  danger: "bg-gradient-danger text-danger-foreground border-transparent",
-};
-
-export function MetricCard({ label, value, icon: Icon, variant = "default", hint }: MetricCardProps) {
-  const isColored = variant !== "default";
+export function MetricCard({ label, value, icon: Icon, variant = "default", hint, compact = false }: MetricCardProps) {
+  const hero = variant === "primary";
+  const signed = variant === "success" || variant === "danger";
+  const tag = variant === "success" ? "▲ no lucro" : variant === "danger" ? "▼ no prejuízo" : null;
   return (
     <div
       className={cn(
-        "relative overflow-hidden rounded-xl border border-border p-3 sm:p-5 shadow-elegant transition-all hover:shadow-lifted animate-fade-in",
-        variantStyles[variant],
+        "relative overflow-hidden rounded-[22px] border p-4 sm:p-5 shadow-soft animate-fade-in flex flex-col gap-2",
+        hero ? "bg-hero text-white border-transparent" : "bg-card border-border",
       )}
     >
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
-        <div
+      <div className="flex items-center justify-between gap-2">
+        <p
           className={cn(
-            "sm:order-2 flex h-9 w-9 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-lg self-start",
-            isColored ? "bg-white/20" : "bg-accent text-accent-foreground",
+            "text-[11px] sm:text-xs font-semibold uppercase tracking-wide leading-none",
+            hero ? "text-white/80" : "text-muted-foreground",
           )}
         >
-          <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
-        </div>
-        <div className="sm:order-1 space-y-1 sm:space-y-1.5 min-w-0 flex-1">
-          <p
+          {label}
+        </p>
+        {tag ? (
+          <span
             className={cn(
-              "text-[10px] sm:text-[11px] font-bold uppercase tracking-tighter sm:tracking-wider leading-none",
-              isColored ? "opacity-90" : "text-muted-foreground",
+              "shrink-0 rounded-full px-2 py-0.5 text-xs font-bold",
+              variant === "success" ? "bg-success-soft text-success" : "bg-danger-soft text-danger",
             )}
           >
-            {label}
-          </p>
-          <p className="text-lg sm:text-2xl md:text-3xl font-bold tracking-tight break-words leading-tight">{value}</p>
-          {hint && (
-            <p className={cn("text-[10px] sm:text-xs break-words", isColored ? "opacity-80" : "text-muted-foreground")}>{hint}</p>
-          )}
-
-        </div>
+            {tag}
+          </span>
+        ) : Icon ? (
+          <Icon className={cn("h-4 w-4 shrink-0", hero ? "text-[#9FE870]" : "text-muted-foreground")} aria-hidden="true" />
+        ) : null}
       </div>
+      <p
+        className={cn(
+          "font-display font-bold tracking-tight leading-tight break-words tabular-nums",
+          compact ? "text-xl sm:text-2xl" : "text-2xl sm:text-3xl",
+          variant === "success" && "text-success",
+          variant === "danger" && "text-danger",
+        )}
+      >
+        {value}
+      </p>
+      {hint && (
+        <p
+          className={cn(
+            "text-xs break-words leading-snug",
+            hero ? "text-white/75" : signed ? "text-muted-foreground" : "text-muted-foreground",
+          )}
+        >
+          {hint}
+        </p>
+      )}
     </div>
   );
 }

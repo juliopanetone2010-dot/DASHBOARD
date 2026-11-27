@@ -39,7 +39,7 @@ function SegmentTable({ rows, withImpressions }: { rows: SegmentRow[]; withImpre
     return <p className="text-sm text-muted-foreground text-center py-10">Sem dados para este segmento.</p>;
   }
   return (
-    <div className="rounded-xl border border-border bg-card shadow-elegant overflow-hidden">
+    <div className="rounded-[22px] border border-border bg-card shadow-soft overflow-hidden">
       <div className="overflow-x-auto">
         <Table>
           <TableHeader>

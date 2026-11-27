@@ -1,4 +1,4 @@
-import { Flame, Check, X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
@@ -11,53 +11,64 @@ interface Props {
   onAcknowledge: (id: string) => void;
 }
 
-const severityStyles: Record<Alert["severity"], string> = {
-  critical: "border-l-danger bg-danger-soft/50",
-  warning: "border-l-warning bg-warning/5",
-  info: "border-l-primary bg-accent",
+const severityDot: Record<Alert["severity"], string> = {
+  critical: "bg-danger",
+  warning: "bg-warning",
+  info: "bg-primary",
+};
+
+const severityLabel: Record<Alert["severity"], string> = {
+  critical: "Crítico",
+  warning: "Atenção",
+  info: "Info",
 };
 
 export function AlertsPanel({ alerts, onAcknowledge }: Props) {
   const open = alerts.filter((a) => !a.acknowledged);
+  const critical = open.filter((a) => a.severity === "critical").length;
   return (
-    <div className="rounded-xl border border-border bg-card shadow-elegant overflow-hidden flex flex-col">
-      <div className="px-5 py-4 border-b border-border flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Flame className="h-4 w-4 text-danger" />
-          <h2 className="text-sm font-semibold">Alertas</h2>
-        </div>
-        <span className="text-xs text-muted-foreground">{open.length} aberto(s)</span>
+    <div className="rounded-[22px] border border-border bg-card shadow-soft overflow-hidden flex flex-col">
+      <div className="px-5 py-4 flex items-center justify-between gap-2">
+        <h2 className="font-display text-xl font-bold tracking-tight">Alertas</h2>
+        <span
+          className={cn(
+            "rounded-full px-2.5 py-1 text-xs font-bold",
+            critical > 0 ? "bg-danger-soft text-danger" : "bg-secondary text-muted-foreground",
+          )}
+        >
+          {open.length} aberto(s)
+        </span>
       </div>
-      <ScrollArea className="h-[360px]">
+      <ScrollArea className="h-[340px]">
         {open.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-[300px] text-center px-6 text-muted-foreground">
             <Check className="h-8 w-8 mb-2 text-success" />
             <p className="text-sm">Nenhum alerta ativo. Tudo sob controle.</p>
           </div>
         ) : (
-          <ul className="divide-y divide-border">
+          <ul className="px-3 pb-3 space-y-1.5">
             {open.map((a) => (
-              <li
-                key={a.id}
-                className={cn("p-4 border-l-4 flex items-start gap-3", severityStyles[a.severity])}
-              >
+              <li key={a.id} className="rounded-2xl border border-border bg-background/60 px-4 py-3 flex items-start gap-3">
+                <span className={cn("mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full", severityDot[a.severity])} aria-hidden="true" />
                 <div className="flex-1 min-w-0">
-                  <p className="font-semibold text-sm truncate">{a.title}</p>
-                  {a.message && (
-                    <p className="text-xs text-muted-foreground mt-0.5">{a.message}</p>
-                  )}
-                  <p className="text-[10px] text-muted-foreground mt-1.5 uppercase tracking-wider">
+                  <p className="font-semibold text-sm leading-snug">
+                    <span className="sr-only">{severityLabel[a.severity]}: </span>
+                    {a.title}
+                  </p>
+                  {a.message && <p className="text-xs text-muted-foreground mt-0.5">{a.message}</p>}
+                  <p className="text-xs text-muted-foreground mt-1">
                     {formatDistanceToNow(new Date(a.created_at), { addSuffix: true, locale: ptBR })}
                   </p>
                 </div>
                 <Button
                   size="icon"
                   variant="ghost"
-                  className="h-7 w-7 shrink-0"
+                  className="h-8 w-8 shrink-0"
                   onClick={() => onAcknowledge(a.id)}
                   title="Marcar como lido"
+                  aria-label="Marcar alerta como lido"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="h-4 w-4" />
                 </Button>
               </li>
             ))}

@@ -831,7 +831,7 @@ export function CampaignsTable({ campaigns, campaignGamMetrics, siteEcpmByAccoun
 
   return (
     <TooltipProvider delayDuration={150}>
-    <div className="rounded-xl border border-border bg-card shadow-elegant overflow-hidden">
+    <div className="rounded-[22px] border border-border bg-card shadow-soft overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/30 px-3 py-2 text-xs">
         <div className="flex flex-wrap items-center gap-3">
           {selected.size > 0 && (
