@@ -51,6 +51,7 @@ Deno.serve(async (req) => {
     if (targets.length === 0) return json({ ok: true, date, lastHour: null, status: "no_operational_account" });
 
     const hourMap = new Map<number, number>();
+    const clickMap = new Map<number, number>(); // cliques por hora: régua para saber se a hora do GAM já fechou
     const debugRows: any[] = [];
 
     // Cada conta isolada em try/catch — uma conta com problema de acesso não pode
@@ -68,7 +69,7 @@ Deno.serve(async (req) => {
         if (acc.login_customer_id) headers["login-customer-id"] = acc.login_customer_id;
 
         const query = `
-          SELECT segments.hour, metrics.impressions
+          SELECT segments.hour, metrics.impressions, metrics.clicks
           FROM customer
           WHERE segments.date = '${date}'
         `;
@@ -77,13 +78,14 @@ Deno.serve(async (req) => {
         });
         const j = await r.json();
         if (!r.ok) { debugRows.push({ account: label, error: j?.error?.message ?? JSON.stringify(j).slice(0, 300) }); return; }
-        const rows = (j.results ?? []) as Array<{ segments?: { hour?: number }; metrics?: { impressions?: string | number } }>;
+        const rows = (j.results ?? []) as Array<{ segments?: { hour?: number }; metrics?: { impressions?: string | number; clicks?: string | number } }>;
         let accountTotal = 0;
         for (const row of rows) {
           const hour = Number(row.segments?.hour);
           const impr = Number(row.metrics?.impressions ?? 0);
           if (!Number.isFinite(hour) || hour < 0 || hour > 23) continue;
           hourMap.set(hour, (hourMap.get(hour) ?? 0) + impr);
+          clickMap.set(hour, (clickMap.get(hour) ?? 0) + Number(row.metrics?.clicks ?? 0));
           accountTotal += impr;
         }
         debugRows.push({ account: label, rows: rows.length, impressions: accountTotal });
@@ -93,7 +95,7 @@ Deno.serve(async (req) => {
     }));
 
     const hours = [...hourMap.entries()]
-      .map(([hour, impressions]) => ({ hour, impressions }))
+      .map(([hour, impressions]) => ({ hour, impressions, clicks: clickMap.get(hour) ?? 0 }))
       .sort((a, b) => a.hour - b.hour);
     const hoursWithData = hours.filter((h) => h.impressions > 0);
     const maxHour = hoursWithData.length > 0 ? Math.max(...hoursWithData.map((h) => h.hour)) : -1;

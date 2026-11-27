@@ -292,21 +292,21 @@ export function StatCard({ label, value, sub, icon: Icon, spark, tone = "green",
           </span>
           <span className="truncate text-xs font-semibold">{label}</span>
         </span>
-        {delta && (
-          <span
-            className={cn(
-              "inline-flex h-5 shrink-0 items-center rounded-full px-1.5 text-[11px] font-bold",
-              delta.tone === "pos" ? "bg-success-soft text-success" : delta.tone === "neg" ? "bg-danger-soft text-danger" : "bg-secondary text-muted-foreground",
-            )}
-          >
-            {delta.text}
-          </span>
-        )}
       </div>
       <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between sm:gap-2">
         <span className="min-w-0 leading-tight">
           <span className="block font-display text-[20px] font-bold tabular-nums md:text-[24px]">{value}</span>
           {sub && <span className="block truncate text-xs text-muted-foreground">{sub}</span>}
+          {delta && (
+            <span
+              className={cn(
+                "mt-0.5 block truncate text-xs font-semibold",
+                delta.tone === "pos" ? "text-success" : delta.tone === "neg" ? "text-danger" : "text-muted-foreground",
+              )}
+            >
+              {delta.text}
+            </span>
+          )}
         </span>
         {spark && <Sparkline values={spark} tone={tone} className="h-8 w-full shrink-0 sm:w-[44%] sm:max-w-[120px]" />}
       </div>

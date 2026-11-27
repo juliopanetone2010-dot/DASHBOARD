@@ -26,7 +26,7 @@ import { RulesPanel } from "@/components/dashboard/RulesPanel";
 import { IntegrationsPanel } from "@/components/dashboard/IntegrationsPanel";
 import { FilterBar, presetFromRange, DATE_PRESETS, type DashboardFilters, type DatePresetKey } from "@/components/dashboard/FilterBar";
 import { TopBar, ZorviaMark, SitePicker, PeriodPills } from "@/components/dashboard/TopBar";
-import { LastHourStrip, PendingCard, summarizeHours } from "@/components/dashboard/LastHourStrip";
+import { LastHourStrip, PendingCard, summarizeGam, summarizeAds, adsTraffic, brtHour } from "@/components/dashboard/LastHourStrip";
 import { RoiNoDelayCard } from "@/components/dashboard/RoiNoDelayCard";
 import { KpiCard, ResultHero, StatCard } from "@/components/dashboard/KpiCard";
 import { GlobalSiteSelector } from "@/components/dashboard/GlobalSiteSelector";
@@ -384,8 +384,7 @@ const IndexInner = () => {
   // "ROI sem atraso": gasto e receita POR HORA (função roi-hourly) para hoje, ontem e 7 dias atrás.
   // Só faz sentido com um site, período "Hoje" e sem filtro de campanha. Se a função não estiver
   // publicada a consulta falha e o cartão simplesmente não aparece.
-  const roiHourlyEnabled = filters.siteId !== "all" && filters.campaignId === "all"
-    && presetFromRange(filters.fromDate, filters.toDate) === "today";
+  const roiHourlyEnabled = filters.siteId !== "all" && filters.campaignId === "all" && range.to >= new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
   const roiHourlyDates = [0, 1, 7].map((n) => new Date(Date.now() - 3 * 3600_000 - n * 86_400_000).toISOString().slice(0, 10));
   const roiHourlyQuery = useQuery<any[]>({
     queryKey: ["roi-hourly", filters.siteId, ...roiHourlyDates],
@@ -1520,61 +1519,92 @@ const IndexInner = () => {
                   </div>
 
                   {(() => {
-                const gamPending = (() => {
-                  // O que falta entrar no GAM: impressões que faltam nas horas atrasadas (vs mesma hora de ontem) × eCPM líquido.
-                  const sum = summarizeHours(gamLastHourQuery.data as any, gamYesterdayQuery.data as any);
-                  if (sum.delay == null || sum.delay <= 0) return null;
-                  const impressions = sum.missingImpressions;
-                  const sm = siteMetricsQuery.data;
-                  const ecpm = Number(sm?.ecpmNative ?? 0);
-                  const ecpmBrl = sm?.currency === "BRL" ? ecpm : ecpm * usdBrl;
-                  const valueBRL = (impressions / 1000) * ecpmBrl * selectedNetFactor;
-                  return { impressions, valueBRL, hours: sum.delay };
-                })();
+                    // Cards de hora só fazem sentido quando o período inclui hoje (dia fechado não tem atraso)
                     const includesToday = range.to >= brtToday;
-                    // ROI sem atraso: corta gasto e receita na última hora cheia do GAM (regra dos 85% vs ontem)
+                    if (!includesToday) return null;
+                    const gamSum = summarizeGam(gamLastHourQuery.data as any, adsLastHourQuery.data as any, gamYesterdayQuery.data as any, adsYesterdayQuery.data as any);
+                    const adsSum = summarizeAds(adsLastHourQuery.data as any);
+                    const [roiT, roiY, roiW] = roiHourlyQuery.data ?? [];
+                    const toBrl = (r: any, v: number) => (String(r?.currency ?? "USD").toUpperCase() === "BRL" ? v : v * usdBrl);
+
+                    // Falta entrar no GAM: tráfego do Ads das horas atrasadas (e da hora atual) × receita por tráfego típica de hoje
+                    const gamPending = (() => {
+                      if (gamSum.delay == null || gamSum.delay <= 0 || !roiT?.ok) return null;
+                      const traffic = adsTraffic(adsLastHourQuery.data as any);
+                      const rev = (r: any, h: number) => Number(r?.revenueByHour?.[h] ?? 0);
+                      let rSum = 0, tSum = 0;
+                      for (let h = 0; h <= (gamSum.lastFull ?? -1); h++) { const t = traffic.get(h) ?? 0; if (t > 0) { tSum += t; rSum += rev(roiT, h); } }
+                      if (tSum <= 0 || rSum <= 0) return null;
+                      const perTraffic = rSum / tSum;
+                      const hoursToFill = [...gamSum.lateHours, brtHour()];
+                      let missingNative = 0, missingImpr = 0;
+                      const gamToday = new Map<number, number>(((gamLastHourQuery.data as any)?.hours ?? []).map((x: any) => [Number(x.hour), Number(x.impressions) || 0]));
+                      for (const h of hoursToFill) {
+                        const t = traffic.get(h) ?? 0;
+                        missingNative += Math.max(0, t * perTraffic - rev(roiT, h));
+                        if (gamSum.typicalRatio) missingImpr += Math.max(0, t * gamSum.typicalRatio - (gamToday.get(h) ?? 0));
+                      }
+                      const valueBRL = toBrl(roiT, missingNative) * selectedNetFactor;
+                      return valueBRL > 0 ? { impressions: missingImpr, valueBRL, hours: gamSum.delay } : null;
+                    })();
+
+                    // ROI sem atraso: gasto e receita cortados na última hora cheia do GAM, vs ontem e 7 dias atrás
+                    const isTodayPreset = presetFromRange(filters.fromDate, filters.toDate) === "today";
                     const noDelay = (() => {
-                      if (!roiHourlyEnabled || !roiHourlyQuery.data) return null;
-                      const cutoff = summarizeHours(gamLastHourQuery.data as any, gamYesterdayQuery.data as any).lastFull;
+                      if (!roiHourlyEnabled || !isTodayPreset) return null;
+                      const cutoff = gamSum.lastFull;
+                      if (roiHourlyQuery.isLoading) return { state: "loading" as const };
+                      if (roiHourlyQuery.isError) return { state: "error" as const, msg: String((roiHourlyQuery.error as any)?.message ?? roiHourlyQuery.error) };
                       if (cutoff == null || cutoff < 0) return null;
-                      const netF = selectedNetFactor;
-                      const cut = (r: any): { spend: number; revenue: number; profit: number; roi: number } | null => {
+                      const cut = (r: any) => {
                         if (!r?.ok) return null;
                         const sumTo = (m: Record<string, number> | undefined) =>
                           Object.entries(m ?? {}).reduce((acc, [h, v]) => (Number(h) <= cutoff ? acc + Number(v) : acc), 0);
                         const spend = sumTo(r.spendByHour);
-                        const revNative = sumTo(r.revenueByHour);
-                        const revenue = (String(r.currency ?? "USD").toUpperCase() === "BRL" ? revNative : revNative * usdBrl) * netF;
+                        const revenue = toBrl(r, sumTo(r.revenueByHour)) * selectedNetFactor;
                         const profit = revenue - spend;
                         return { spend, revenue, profit, roi: spend > 0 ? (profit / spend) * 100 : 0 };
                       };
-                      const [t, y, w] = roiHourlyQuery.data.map(cut);
+                      const t = cut(roiT);
                       if (!t || t.spend <= 0) return null;
-                      return { cutoff, today: t, yesterday: y, weekAgo: w };
+                      return { state: "ok" as const, cutoff, today: t, yesterday: cut(roiY), weekAgo: cut(roiW) };
                     })();
-                    const projection = gamPending && includesToday && totals.spend > 0
+                    const projection = gamPending && totals.spend > 0
                       ? { profit: totals.profit + gamPending.valueBRL, roi: ((totals.profit + gamPending.valueBRL) / totals.spend) * 100 }
                       : null;
-                    const showPending = !!gamPending && gamPending.hours > 0 && gamPending.impressions > 0;
+                    const showPending = !!gamPending;
+                    const showNoDelay = !!noDelay;
                     return (
-                      <div className={cn("grid grid-cols-1 gap-3 lg:gap-5", (showPending || noDelay) && "lg:grid-cols-3", showPending && noDelay && "lg:grid-cols-4")}>
-                        <div className={cn("min-w-0", (showPending || noDelay) && "lg:col-span-2")}>
-                        <LastHourStrip
-                          siteSelected={filters.siteId !== "all"}
-                          gam={{
-                            name: "Ad Manager (GAM)",
-                            data: gamLastHourQuery.data as any,
-                            yesterday: gamYesterdayQuery.data as any,
-                            loading: gamLastHourQuery.isLoading && filters.siteId !== "all",
-                            error: gamLastHourQuery.isError,
-                          }}
-                          ads={{ name: "Google Ads", data: adsLastHourQuery.data as any, yesterday: adsYesterdayQuery.data as any, loading: adsLastHourQuery.isLoading && filters.siteId !== "all", error: adsLastHourQuery.isError }}
-                        />
+                      <div className={cn("grid grid-cols-1 gap-3 lg:gap-5", (showPending || showNoDelay) && "lg:grid-cols-3", showPending && showNoDelay && "lg:grid-cols-4")}>
+                        <div className={cn("min-w-0", (showPending || showNoDelay) && "lg:col-span-2")}>
+                          <LastHourStrip
+                            siteSelected={filters.siteId !== "all"}
+                            gam={{ name: "Ad Manager (GAM)", summary: gamSum, loading: gamLastHourQuery.isLoading && filters.siteId !== "all", error: gamLastHourQuery.isError }}
+                            ads={{ name: "Google Ads", summary: adsSum, loading: adsLastHourQuery.isLoading && filters.siteId !== "all", error: adsLastHourQuery.isError }}
+                          />
                         </div>
-                        {noDelay && (
+                        {noDelay?.state === "ok" && (
                           <RoiNoDelayCard cutoffHour={noDelay.cutoff} today={noDelay.today} yesterday={noDelay.yesterday} weekAgo={noDelay.weekAgo} />
                         )}
-                        {showPending && <PendingCard pending={gamPending!} projection={projection} />}
+                        {noDelay?.state === "loading" && (
+                          <section className="flex h-full min-h-[150px] flex-col justify-center gap-1 rounded-[18px] border border-border bg-card p-4 md:rounded-[22px] md:p-5">
+                            <span className="text-[13px] font-bold">ROI sem atraso</span>
+                            <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><RefreshCw className="h-3 w-3 animate-spin" /> calculando gasto e receita por hora…</span>
+                          </section>
+                        )}
+                        {noDelay?.state === "error" && (
+                          <section className="flex h-full flex-col justify-center gap-1 rounded-[18px] border border-border bg-card p-4 md:rounded-[22px] md:p-5">
+                            <span className="text-[13px] font-bold">ROI sem atraso</span>
+                            <span className="text-xs text-danger">Não consegui calcular agora: {noDelay.msg.slice(0, 140)}</span>
+                          </section>
+                        )}
+                        {showPending && (
+                          <PendingCard
+                            pending={gamPending!}
+                            projection={projection}
+                            basis="Estimativa: tráfego do Google Ads das horas atrasadas × receita por clique de hoje (líquida)."
+                          />
+                        )}
                       </div>
                     );
                   })()}
@@ -1619,7 +1649,9 @@ const IndexInner = () => {
               {(() => {
                 const preset = presetFromRange(filters.fromDate, filters.toDate);
                 const periodTag = preset ? (DATE_PRESETS.find((p) => p.key === preset)?.label ?? "Período") : "Todo o período";
-                const singleDay = preset === "today" || preset === "yesterday";
+                // Só compara com a média de 7 dias quando o dia escolhido já fechou (Ontem).
+                // "Hoje" ainda está pela metade e sempre pareceria queda.
+                const singleDay = preset === "yesterday";
                 const revenueBrl = totals.profit + totals.spend;
                 const pctTag = (cur: number, base7: number) => {
                   if (!singleDay || !day7.has) return null;
@@ -1709,16 +1741,37 @@ const IndexInner = () => {
 
             {/* Indicadores do Ad Manager / Ads, cada um com minigráfico de 14 dias */}
             {(() => {
-              // variação: média dos últimos 7 dias vs 7 dias anteriores (ignora dias zerados)
-              const delta = (vals: number[], higherIsBetter = true) => {
-                const avg = (a: number[]) => { const v = a.filter((x) => x > 0); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : 0; };
-                const prev = avg(vals.slice(0, 7)), cur = avg(vals.slice(7));
-                if (!prev || !cur) return null;
-                const d = ((cur - prev) / prev) * 100;
-                if (Math.abs(d) < 0.5) return { text: "estável", tone: "neutral" as const };
-                const good = higherIsBetter ? d > 0 : d < 0;
-                return { text: `${d > 0 ? "↑" : "↓"} ${Math.abs(d).toFixed(0)}%`, tone: (good ? "pos" : "neg") as "pos" | "neg" };
+              // variação: período escolhido vs o período anterior de mesmo tamanho (ex.: Hoje vs Ontem,
+              // 7 dias vs os 7 dias antes). Métricas de soma (impressões) não comparam quando o período inclui hoje.
+              const dayList = (from: string, to: string) => {
+                const out: string[] = [];
+                for (let t = Date.parse(`${from}T12:00:00Z`); t <= Date.parse(`${to}T12:00:00Z`); t += 86_400_000) out.push(new Date(t).toISOString().slice(0, 10));
+                return out;
               };
+              const curTo = range.to < brtToday ? range.to : brtToday;
+              const curDays = dayList(range.from, curTo);
+              const n = curDays.length;
+              const prevTo = new Date(Date.parse(`${range.from}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+              const prevFrom = new Date(Date.parse(`${prevTo}T12:00:00Z`) - (n - 1) * 86_400_000).toISOString().slice(0, 10);
+              const prevDays = dayList(prevFrom, prevTo);
+              const agg = (days: string[]) => days.reduce((acc, d) => {
+                const v = dailySeries.get(d);
+                if (v) { acc.gross += v.grossBrl; acc.impr += v.impressions; acc.spend += v.spend; acc.clicks += v.clicks; acc.view += v.viewable; acc.meas += v.measurable; }
+                return acc;
+              }, { gross: 0, impr: 0, spend: 0, clicks: 0, view: 0, meas: 0 });
+              const cur = agg(curDays), prev = agg(prevDays);
+              const vsLabel = n === 1 ? (curTo === brtToday ? "vs ontem" : "vs dia anterior") : `vs ${n} dias antes`;
+              const includesToday = range.to >= brtToday;
+              const delta = (c: number, p: number, higherIsBetter = true, isSum = false) => {
+                if (!c || !p || (isSum && includesToday)) return null;
+                const d = ((c - p) / p) * 100;
+                if (Math.abs(d) < 0.5) return { text: `estável ${vsLabel}`, tone: "neutral" as const };
+                const good = higherIsBetter ? d > 0 : d < 0;
+                return { text: `${d > 0 ? "↑" : "↓"} ${Math.abs(d).toFixed(0)}% ${vsLabel}`, tone: (good ? "pos" : "neg") as "pos" | "neg" };
+              };
+              const ecpmOf = (x: typeof cur) => (x.impr > 0 ? (x.gross / x.impr) * 1000 : 0);
+              const cpcOf = (x: typeof cur) => (x.clicks > 0 ? x.spend / x.clicks : 0);
+              const viewOf = (x: typeof cur) => (x.meas > 0 ? (x.view / x.meas) * 100 : 0);
               const sm = siteMetricsQuery.data;
               const cpc = periodClicks > 0 ? totals.spend / periodClicks : 0;
               return (
@@ -1730,7 +1783,7 @@ const IndexInner = () => {
                     value={sm ? (sm.currency === "BRL" ? fmtCurrency(sm.ecpmNative) : fmtUSD(sm.ecpmNative)) : "—"}
                     sub={sm ? (sm.currency === "BRL" ? "por mil impressões" : `≈ ${fmtCurrency(sm.ecpmNative * usdBrl)} por mil`) : "sem dado no período"}
                     spark={sparks.ecpm}
-                    delta={delta(sparks.ecpm)}
+                    delta={delta(ecpmOf(cur), ecpmOf(prev))}
                   />
                   <StatCard
                     icon={Eye}
@@ -1739,7 +1792,7 @@ const IndexInner = () => {
                     value={sm ? sm.impressions.toLocaleString("pt-BR") : "—"}
                     sub="GAM · no período"
                     spark={sparks.impressions}
-                    delta={delta(sparks.impressions)}
+                    delta={delta(cur.impr, prev.impr, true, true)}
                   />
                   <StatCard
                     icon={MousePointerClick}
@@ -1748,7 +1801,7 @@ const IndexInner = () => {
                     value={cpc > 0 ? fmtCurrency(cpc) : "—"}
                     sub={periodClicks > 0 ? `${periodClicks.toLocaleString("pt-BR")} cliques` : "sem cliques no período"}
                     spark={sparks.cpc}
-                    delta={delta(sparks.cpc, false)}
+                    delta={delta(cpcOf(cur), cpcOf(prev), false)}
                   />
                   <StatCard
                     icon={ScanEye}
@@ -1757,7 +1810,7 @@ const IndexInner = () => {
                     value={sm ? `${sm.viewability.toFixed(1).replace(".", ",")}%` : "—"}
                     sub="GAM · Active View"
                     spark={sparks.viewability}
-                    delta={delta(sparks.viewability)}
+                    delta={delta(viewOf(cur), viewOf(prev))}
                   />
                 </section>
               );

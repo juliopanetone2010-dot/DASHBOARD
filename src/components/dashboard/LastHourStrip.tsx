@@ -5,7 +5,7 @@ export interface LastHourInfo {
   lastHour?: number | null;
   lastHourImpressions?: number;
   totalImpressions?: number;
-  hours?: Array<{ hour: number; impressions: number }>;
+  hours?: Array<{ hour: number; impressions: number; clicks?: number }>;
   label?: string;
 }
 
@@ -15,15 +15,6 @@ export interface PendingEstimate {
   hours: number;
 }
 
-interface Source {
-  name: string;
-  data?: LastHourInfo | null;
-  /** Mesma consulta para ontem (para saber se a hora de hoje já está completa). */
-  yesterday?: LastHourInfo | null;
-  loading: boolean;
-  error: boolean;
-}
-
 /** Hora atual em BRT (0–23). */
 export const brtHour = () => new Date(Date.now() - 3 * 3600_000).getUTCHours();
 const hh = (h: number) => `${String(h).padStart(2, "0")}h`;
@@ -31,100 +22,142 @@ const hh = (h: number) => `${String(h).padStart(2, "0")}h`;
 export interface HourRow {
   hour: number;
   impressions: number;
-  /** % da mesma hora de ontem (null quando ontem não tem dado). */
-  vsYesterday: number | null;
   status: "full" | "arriving" | "open";
 }
 
 export interface HourSummary {
-  /** Última hora fechada DE VERDADE (≥ 85% da mesma hora de ontem). Ex.: 7 = 07h–08h. */
+  /** Última hora fechada (ex.: 7 = 07h–08h). */
   lastFull: number | null;
   lastFullImpressions: number;
-  /** Horas cheias que já deveriam ter entrado e ainda não entraram por completo. */
+  /** Horas cheias que já deveriam estar no relatório e ainda não estão completas. */
   delay: number | null;
   totalImpressions: number;
-  /** Últimas 3 horas (incluindo a hora em andamento) com impressões e % de ontem. */
+  /** Últimas 3 horas (incluindo a hora em andamento). */
   recent: HourRow[];
-  /** Impressões que ainda faltam entrar nas horas atrasadas (comparando com ontem, ou com a média). */
-  missingImpressions: number;
+  /** Horas (fechadas) consideradas incompletas, para estimar o que falta entrar. */
+  lateHours: number[];
+  /** Razão típica impressões GAM ÷ tráfego Ads (cliques, ou impressões do Ads quando não há cliques). */
+  typicalRatio: number | null;
 }
 
 const COMPLETE = 0.85;
 
+const toMap = (d?: LastHourInfo | null, key: "impressions" | "clicks" = "impressions") => {
+  const m = new Map<number, number>();
+  for (const h of d?.hours ?? []) {
+    const v = Number((h as any)[key]);
+    if (Number.isFinite(v)) m.set(Number(h.hour), v);
+  }
+  if (key === "impressions" && m.size === 0 && typeof d?.lastHour === "number") m.set(d.lastHour, Number(d.lastHourImpressions ?? 0));
+  return m;
+};
+
+/** Tráfego do Ads por hora: cliques quando a função devolve, senão impressões do Ads. */
+export function adsTraffic(ads?: LastHourInfo | null): Map<number, number> {
+  const clicks = toMap(ads, "clicks");
+  const hasClicks = [...clicks.values()].some((v) => v > 0);
+  return hasClicks ? clicks : toMap(ads, "impressions");
+}
+
+const recentRows = (today: Map<number, number>, isFull: (h: number) => boolean): HourRow[] => {
+  const now = brtHour();
+  const out: HourRow[] = [];
+  for (let h = Math.max(0, now - 2); h <= now; h++) {
+    out.push({ hour: h, impressions: today.get(h) ?? 0, status: h === now ? "open" : isFull(h) ? "full" : "arriving" });
+  }
+  return out;
+};
+
+/** Google Ads: o relatório por hora não atrasa — toda hora anterior à atual está cheia. */
+export function summarizeAds(ads?: LastHourInfo | null): HourSummary {
+  const now = brtHour();
+  const today = toMap(ads);
+  const total = Number(ads?.totalImpressions ?? [...today.values()].reduce((a, v) => a + v, 0));
+  const lastFull = now >= 1 && today.size > 0 ? now - 1 : null;
+  return {
+    lastFull,
+    lastFullImpressions: lastFull != null ? today.get(lastFull) ?? 0 : 0,
+    delay: lastFull != null ? 0 : null,
+    totalImpressions: total,
+    recent: recentRows(today, (h) => h < now),
+    lateHours: [],
+    typicalRatio: null,
+  };
+}
+
 /**
- * Lê a quebra por hora (hoje e ontem) e decide até que hora o dado está fechado.
- * Uma hora só conta como cheia quando tem ≥ 85% das impressões da mesma hora de ontem
- * (sem ontem: ≥ 85% da média das 3 horas fechadas anteriores).
+ * GAM: a hora está cheia quando (impressões GAM ÷ tráfego do Ads) da hora chega a 85% da razão
+ * típica. A razão típica vem das horas de hoje com mais de 3 h (já fechadas com folga) e, cedo
+ * demais, do dia de ontem inteiro. Assim um dia com menos tráfego que ontem não vira "atraso".
  */
-export function summarizeHours(data?: LastHourInfo | null, yesterday?: LastHourInfo | null): HourSummary {
+export function summarizeGam(
+  gam?: LastHourInfo | null,
+  ads?: LastHourInfo | null,
+  gamYesterday?: LastHourInfo | null,
+  adsYesterday?: LastHourInfo | null,
+): HourSummary {
   const now = brtHour();
   const lastPossible = now - 1;
-  const toMap = (d?: LastHourInfo | null) => {
-    const m = new Map<number, number>();
-    for (const h of d?.hours ?? []) m.set(Number(h.hour), Number(h.impressions) || 0);
-    if (m.size === 0 && typeof d?.lastHour === "number") m.set(d.lastHour, Number(d.lastHourImpressions ?? 0));
-    return m;
+  const today = toMap(gam);
+  const traffic = adsTraffic(ads);
+  const total = Number(gam?.totalImpressions ?? [...today.values()].reduce((a, v) => a + v, 0));
+
+  // razão típica: mediana das horas de hoje com folga (<= agora − 3) e tráfego relevante
+  const ratios: number[] = [];
+  for (let h = 0; h <= now - 3; h++) {
+    const t = traffic.get(h) ?? 0;
+    const g = today.get(h) ?? 0;
+    if (t >= 20 && g > 0) ratios.push(g / t);
+  }
+  let typical: number | null = null;
+  if (ratios.length >= 3) {
+    const sorted = [...ratios].sort((a, b) => a - b);
+    typical = sorted[Math.floor(sorted.length / 2)];
+  } else {
+    const gy = [...toMap(gamYesterday).values()].reduce((a, v) => a + v, 0);
+    const ty = [...adsTraffic(adsYesterday).values()].reduce((a, v) => a + v, 0);
+    if (gy > 0 && ty > 0) typical = gy / ty;
+  }
+
+  const isFull = (h: number) => {
+    const g = today.get(h) ?? 0;
+    const t = traffic.get(h) ?? 0;
+    if (g <= 0) return false;
+    if (!typical || t < 20) return true; // pouco tráfego (madrugada): não dá para medir, conta como cheia
+    return g / t >= typical * COMPLETE;
   };
-  const today = toMap(data);
-  const yest = toMap(yesterday);
-  const total = Number(data?.totalImpressions ?? [...today.values()].reduce((acc, v) => acc + v, 0));
 
-  const reference = (h: number, closedBefore: number[]) => {
-    const y = yest.get(h) ?? 0;
-    if (y > 0) return y;
-    const prev = closedBefore.slice(-3).map((x) => today.get(x) ?? 0);
-    return prev.length ? prev.reduce((acc, v) => acc + v, 0) / prev.length : 0;
-  };
-
-  const closed: number[] = [];
-  for (let h = 0; h <= lastPossible; h++) {
-    const v = today.get(h) ?? 0;
-    if (v <= 0) continue;
-    const ref = reference(h, closed);
-    if (ref <= 0 || v >= ref * COMPLETE) closed.push(h);
-  }
-  const lastFull = closed.length ? closed[closed.length - 1] : null;
-
-  let missing = 0;
-  if (lastFull != null) {
-    for (let h = lastFull + 1; h <= lastPossible; h++) {
-      const ref = reference(h, closed);
-      missing += Math.max(0, ref - (today.get(h) ?? 0));
-    }
-  }
-
-  const recent: HourRow[] = [];
-  for (let h = Math.max(0, now - 2); h <= now; h++) {
-    const v = today.get(h) ?? 0;
-    const y = yest.get(h) ?? 0;
-    recent.push({
-      hour: h,
-      impressions: v,
-      vsYesterday: y > 0 ? (v / y) * 100 : null,
-      status: h === now ? "open" : closed.includes(h) && lastFull != null && h <= lastFull ? "full" : "arriving",
-    });
-  }
+  let lastFull: number | null = null;
+  for (let h = lastPossible; h >= 0; h--) if (isFull(h)) { lastFull = h; break; }
+  const lateHours: number[] = [];
+  if (lastFull != null) for (let h = lastFull + 1; h <= lastPossible; h++) lateHours.push(h);
 
   return {
     lastFull,
     lastFullImpressions: lastFull != null ? today.get(lastFull) ?? 0 : 0,
     delay: lastFull != null ? Math.max(0, lastPossible - lastFull) : null,
     totalImpressions: total,
-    recent,
-    missingImpressions: missing,
+    recent: recentRows(today, (h) => lastFull != null && h <= lastFull && isFull(h)),
+    lateHours,
+    typicalRatio: typical,
   };
 }
 
-function Row({ s }: { s: Source }) {
-  const sum = summarizeHours(s.data, s.yesterday);
+interface RowProps {
+  name: string;
+  summary: HourSummary;
+  loading: boolean;
+  error: boolean;
+}
+
+function Row({ name, summary: sum, loading, error }: RowProps) {
   const { lastFull, delay } = sum;
   const tone = delay == null ? "muted" : delay === 0 ? "ok" : delay <= 2 ? "warn" : "bad";
-
   return (
     <div className="flex min-w-0 flex-col gap-2 px-4 py-3 md:px-5">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold">{s.name}</span>
-        {s.loading ? (
+        <span className="text-xs font-semibold">{name}</span>
+        {loading ? (
           <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><RefreshCw className="h-3 w-3 animate-spin" /> checando…</span>
         ) : delay != null ? (
           <span
@@ -137,9 +170,9 @@ function Row({ s }: { s: Source }) {
           </span>
         ) : null}
       </div>
-      {s.error ? (
+      {error ? (
         <span className="text-xs text-danger">Não consegui checar agora.</span>
-      ) : s.loading ? null : lastFull == null && sum.totalImpressions <= 0 ? (
+      ) : loading ? null : lastFull == null && sum.totalImpressions <= 0 ? (
         <span className="text-xs text-muted-foreground">Sem dado de hoje ainda.</span>
       ) : (
         <>
@@ -154,7 +187,6 @@ function Row({ s }: { s: Source }) {
               </span>
             )}
           </div>
-          {/* Últimas 3 horas: impressões e % da mesma hora de ontem */}
           <div className="grid grid-cols-3 gap-1.5">
             {sum.recent.map((r) => (
               <div
@@ -171,9 +203,7 @@ function Row({ s }: { s: Source }) {
                   </span>
                 </div>
                 <div className="font-display text-sm font-bold tabular-nums">{r.impressions.toLocaleString("pt-BR")}</div>
-                <div className="text-[11px] tabular-nums text-muted-foreground">
-                  {r.vsYesterday != null ? `${Math.round(r.vsYesterday)}% de ontem` : "ontem: —"}
-                </div>
+                <div className="text-[11px] text-muted-foreground">impressões</div>
               </div>
             ))}
           </div>
@@ -186,8 +216,12 @@ function Row({ s }: { s: Source }) {
   );
 }
 
-/** "Atualização por hora" do GAM e do Google Ads: hora fechada, impressões, hora chegando e atraso. */
-export function LastHourStrip({ siteSelected, gam, ads }: { siteSelected: boolean; gam: Source; ads: Source }) {
+/** "Atualização por hora" do GAM e do Google Ads. */
+export function LastHourStrip({ siteSelected, gam, ads }: {
+  siteSelected: boolean;
+  gam: RowProps;
+  ads: RowProps;
+}) {
   return (
     <section aria-label="Atualização por hora" className="h-full overflow-hidden rounded-[18px] border border-border bg-card md:rounded-[22px]">
       <div className="flex items-center gap-2 border-b border-border px-4 py-2.5 md:px-5">
@@ -197,8 +231,8 @@ export function LastHourStrip({ siteSelected, gam, ads }: { siteSelected: boolea
       </div>
       {siteSelected ? (
         <div className="grid grid-cols-1 divide-y divide-border sm:grid-cols-2 sm:divide-x sm:divide-y-0">
-          <Row s={gam} />
-          <Row s={ads} />
+          <Row {...gam} />
+          <Row {...ads} />
         </div>
       ) : (
         <p className="px-4 py-3 text-xs text-muted-foreground md:px-5">Escolha um site no topo para ver a última hora do GAM e do Google Ads.</p>
@@ -207,17 +241,18 @@ export function LastHourStrip({ siteSelected, gam, ads }: { siteSelected: boolea
   );
 }
 
-/** Cartão "Falta entrar no GAM": estimativa do que ainda vai entrar nas horas de atraso. */
-export function PendingCard({ pending, projection }: {
+/** Cartão "Falta entrar no GAM": estimativa do que ainda vai entrar nas horas atrasadas. */
+export function PendingCard({ pending, projection, basis }: {
   pending: PendingEstimate;
   /** Lucro e ROI do período se o que falta entrar entrar (só quando o período inclui hoje). */
   projection?: { profit: number; roi: number } | null;
+  basis: string;
 }) {
   const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
   return (
     <section
       aria-label="Falta entrar no GAM"
-      title="Estimativa: impressões que faltam nas horas atrasadas (comparando com a mesma hora de ontem) × eCPM líquido do site"
+      title={basis}
       className="relative flex h-full flex-col gap-2 overflow-hidden rounded-[18px] bg-hero p-4 text-white md:rounded-[22px] md:p-5"
     >
       <svg aria-hidden="true" width="180" height="180" viewBox="0 0 180 180" className="pointer-events-none absolute -bottom-20 -right-16 opacity-20">
@@ -233,9 +268,11 @@ export function PendingCard({ pending, projection }: {
       </div>
       <div className="relative">
         <span className="block font-display text-[34px] font-bold leading-none tabular-nums md:text-[40px]">≈ {brl(pending.valueBRL)}</span>
-        <span className="mt-1 block text-[13px] text-white/85">
-          ≈ {Math.round(pending.impressions).toLocaleString("pt-BR")} impressões ainda vão entrar
-        </span>
+        {pending.impressions > 0 && (
+          <span className="mt-1 block text-[13px] text-white/85">
+            ≈ {Math.round(pending.impressions).toLocaleString("pt-BR")} impressões ainda vão entrar
+          </span>
+        )}
       </div>
       {projection && (
         <div className="relative mt-auto flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 border-t border-white/20 pt-2.5 text-xs text-white/85">
@@ -245,7 +282,7 @@ export function PendingCard({ pending, projection }: {
           </span>
         </div>
       )}
-      <span className="relative text-[11px] text-white/70">Estimativa pela mesma hora de ontem e pelo eCPM do site.</span>
+      <span className="relative text-[11px] text-white/70">{basis}</span>
     </section>
   );
 }
