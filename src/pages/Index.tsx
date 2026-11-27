@@ -931,6 +931,16 @@ const IndexInner = () => {
     void data.refresh();
   };
 
+  // Site salvo no navegador que não existe na lista desta conta (outro login, site removido):
+  // volta para "Todos os sites" em vez de mostrar tudo zerado com "Configuração Pendente".
+  useEffect(() => {
+    if (data.loading || data.sites.length === 0 || filters.siteId === "all") return;
+    if (!data.sites.some((s) => s.id === filters.siteId)) {
+      handleFilterChange({ ...filters, siteId: "all", googleAccountIds: [] });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.loading, data.sites, filters.siteId]);
+
   const pickSite = (siteId: string) => {
     const linked = siteId === "all"
       ? []
