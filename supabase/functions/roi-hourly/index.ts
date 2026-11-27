@@ -113,6 +113,8 @@ Deno.serve(async (req) => {
       revenueTotal: sum(revByHour, 23),
       spendByHour: Object.fromEntries([...spendByHour.entries()].sort((a, b) => a[0] - b[0]).map(([h, v]) => [h, Math.round(v * 100) / 100])),
       revenueByHour: Object.fromEntries([...revByHour.entries()].sort((a, b) => a[0] - b[0]).map(([h, v]) => [h, Math.round(v * 100) / 100])),
+      // impressões AdX por hora (para o eCPM no mesmo horário)
+      imprByHour: Object.fromEntries([...imprByHour.entries()].sort((a, b) => a[0] - b[0])),
       adsDebug,
     });
   } catch (e) {

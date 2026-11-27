@@ -252,11 +252,12 @@ export function LastHourStrip({ siteSelected, gam, ads }: {
 }
 
 /** Cartão "Falta entrar no GAM": estimativa do que ainda vai entrar nas horas atrasadas. */
-export function PendingCard({ pending, projection, basis }: {
+export function PendingCard({ pending, projection, basis, projectionLabel = "Quando entrar, o período fica" }: {
   pending: PendingEstimate;
   /** Lucro e ROI do período se o que falta entrar entrar (só quando o período inclui hoje). */
   projection?: { profit: number; roi: number } | null;
   basis: string;
+  projectionLabel?: string;
 }) {
   const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
   return (
@@ -286,7 +287,7 @@ export function PendingCard({ pending, projection, basis }: {
       </div>
       {projection && (
         <div className="relative mt-auto flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 border-t border-white/20 pt-2.5 text-xs text-white/85">
-          <span>Quando entrar, o período fica</span>
+          <span>{projectionLabel}</span>
           <span className="font-display text-[15px] font-bold tabular-nums text-lime">
             {projection.profit >= 0 ? "+" : "−"}{brl(Math.abs(projection.profit))} · ROI {projection.roi >= 0 ? "+" : "−"}{Math.abs(projection.roi).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
           </span>

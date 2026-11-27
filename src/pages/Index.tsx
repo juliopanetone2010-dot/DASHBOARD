@@ -1222,7 +1222,7 @@ const IndexInner = () => {
       for (let h = 0; h <= (gamSum.lastFull ?? -1); h++) { const t = traffic.get(h) ?? 0; if (t > 0) { tSum += t; rSum += rev(roiT, h); } }
       if (tSum <= 0 || rSum <= 0) return null;
       const perTraffic = rSum / tSum;
-      const hoursToFill = [...gamSum.lateHours, brtHour()];
+      const hoursToFill = [...gamSum.lateHours]; // só horas fechadas: a hora em andamento ainda não tem receita
       let missingNative = 0, missingImpr = 0;
       const gamToday = new Map<number, number>(((gamLastHourQuery.data as any)?.hours ?? []).map((x: any) => [Number(x.hour), Number(x.impressions) || 0]));
       for (const h of hoursToFill) {
@@ -1259,9 +1259,12 @@ const IndexInner = () => {
     const projection = (() => {
       if (!gamPending) return null;
       if (roiT?.ok) {
-        const all = (m: Record<string, number> | undefined) => Object.values(m ?? {}).reduce((acc, v) => acc + Number(v), 0);
-        const spendAll = all(roiT.spendByHour);
-        const revAll = toBrl(roiT, all(roiT.revenueByHour)) * selectedNetFactor + gamPending.valueBRL;
+                        // até a última hora FECHADA (hora atual fora: tem gasto e ainda não tem receita)
+                        const closedTo = brtHour() - 1;
+                        const all = (m: Record<string, number> | undefined) =>
+                          Object.entries(m ?? {}).reduce((acc, [h, v]) => (Number(h) <= closedTo ? acc + Number(v) : acc), 0);
+                        const spendAll = all(roiT.spendByHour);
+                        const revAll = toBrl(roiT, all(roiT.revenueByHour)) * selectedNetFactor + gamPending.valueBRL;
         if (spendAll > 0) return { profit: revAll - spendAll, roi: ((revAll - spendAll) / spendAll) * 100 };
       }
       return totals.spend > 0
@@ -1674,6 +1677,7 @@ const IndexInner = () => {
                             pending={gamPending!}
                             projection={projection}
                             basis="Estimativa: tráfego do Google Ads das horas atrasadas × receita por clique de hoje (líquida)."
+                            projectionLabel={`Até ${String(brtHour()).padStart(2, "0")}h (horas fechadas), quando entrar`}
                           />
                         )}
                       </div>
@@ -1738,7 +1742,10 @@ const IndexInner = () => {
                   <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-5">
                     <ResultHero
                       className="col-span-2"
-                      period={periodTag}
+                      period={hourly.isTodayPreset ? "Hoje · com atraso" : periodTag}
+                      note={hourly.isTodayPreset && hourly.gamSum.lastFull != null
+                        ? `Receita do GAM até ${String((hourly.gamSum.lastFull + 1) % 24).padStart(2, "0")}h, gasto até agora (o ROI sem atraso está no cartão de cima)`
+                        : null}
                       roi={totals.roi}
                       profit={totals.profit}
                       revenue={revenueBrl}
@@ -1833,12 +1840,36 @@ const IndexInner = () => {
               const cur = agg(curDays), prev = agg(prevDays);
               const vsLabel = n === 1 ? (curTo === brtToday ? "vs ontem" : "vs dia anterior") : `vs ${n} dias antes`;
               const includesToday = range.to >= brtToday;
-              const delta = (c: number, p: number, higherIsBetter = true, isSum = false) => {
-                if (!c || !p || (isSum && includesToday)) return null;
+              // Hoje: compara com ontem até a mesma hora (gasto/cliques até a última hora fechada do Ads,
+              // receita/impressões até a última hora cheia do GAM)
+              const sameHour = (() => {
+                if (!hourly.isTodayPreset) return null;
+                const [rt, ry] = roiHourlyQuery.data ?? [];
+                const cutGam = hourly.gamSum.lastFull;
+                const cutAds = brtHour() - 1;
+                const upTo = (m: Record<string, number> | undefined, cut: number | null) =>
+                  cut == null ? 0 : Object.entries(m ?? {}).reduce((acc, [h, v]) => (Number(h) <= cut ? acc + Number(v) : acc), 0);
+                const hoursUpTo = (d: any, key: "impressions" | "clicks", cut: number | null) =>
+                  cut == null ? 0 : ((d?.hours ?? []) as any[]).reduce((acc, x) => (Number(x.hour) <= cut ? acc + (Number(x[key]) || 0) : acc), 0);
+                const ecpm = (r: any) => { const i = upTo(r?.imprByHour, cutGam); return i > 0 ? (upTo(r?.revenueByHour, cutGam) / i) * 1000 : 0; };
+                const cpc = (r: any, ads: any) => { const c = hoursUpTo(ads, "clicks", cutAds); return c > 0 ? upTo(r?.spendByHour, cutAds) / c : 0; };
+                return {
+                  label: `vs ontem até ${String((Math.max(cutGam ?? 0, 0) + 1) % 24).padStart(2, "0")}h`,
+                  labelAds: `vs ontem até ${String(brtHour()).padStart(2, "0")}h`,
+                  ecpm: [ecpm(rt), ecpm(ry)] as const,
+                  cpc: [cpc(rt, adsLastHourQuery.data), cpc(ry, adsYesterdayQuery.data)] as const,
+                  impr: [hoursUpTo(gamLastHourQuery.data, "impressions", cutGam), hoursUpTo(gamYesterdayQuery.data, "impressions", cutGam)] as const,
+                };
+              })();
+              const delta = (c: number, p: number, higherIsBetter = true, isSum = false, label = vsLabel) => {
+                if (!c || !p) return null;
+                if (isSum && includesToday && !sameHour) return null;
+                const vsLabel = label;
                 const d = ((c - p) / p) * 100;
                 if (Math.abs(d) < 0.5) return { text: `estável ${vsLabel}`, tone: "neutral" as const };
                 const good = higherIsBetter ? d > 0 : d < 0;
-                return { text: `${d > 0 ? "↑" : "↓"} ${Math.abs(d).toFixed(0)}% ${vsLabel}`, tone: (good ? "pos" : "neg") as "pos" | "neg" };
+                // seta e sinal mostram o que aconteceu (subiu/caiu); a cor diz se foi bom ou ruim
+                return { text: `${d > 0 ? "↑ +" : "↓ \u2212"}${Math.abs(d).toFixed(0)}% ${vsLabel}`, tone: (good ? "pos" : "neg") as "pos" | "neg" };
               };
               const ecpmOf = (x: typeof cur) => (x.impr > 0 ? (x.gross / x.impr) * 1000 : 0);
               const cpcOf = (x: typeof cur) => (x.clicks > 0 ? x.spend / x.clicks : 0);
@@ -1854,7 +1885,7 @@ const IndexInner = () => {
                     value={sm ? (sm.currency === "BRL" ? fmtCurrency(sm.ecpmNative) : fmtUSD(sm.ecpmNative)) : "—"}
                     sub={sm ? (sm.currency === "BRL" ? "por mil impressões" : `≈ ${fmtCurrency(sm.ecpmNative * usdBrl)} por mil`) : "sem dado no período"}
                     spark={sparks.ecpm}
-                    delta={delta(ecpmOf(cur), ecpmOf(prev))}
+                    delta={sameHour ? delta(sameHour.ecpm[0], sameHour.ecpm[1], true, false, sameHour.label) : delta(ecpmOf(cur), ecpmOf(prev))}
                   />
                   <StatCard
                     icon={Eye}
@@ -1863,7 +1894,7 @@ const IndexInner = () => {
                     value={sm ? sm.impressions.toLocaleString("pt-BR") : "—"}
                     sub="GAM · no período"
                     spark={sparks.impressions}
-                    delta={delta(cur.impr, prev.impr, true, true)}
+                    delta={sameHour ? delta(sameHour.impr[0], sameHour.impr[1], true, true, sameHour.label) : delta(cur.impr, prev.impr, true, true)}
                   />
                   <StatCard
                     icon={MousePointerClick}
@@ -1872,7 +1903,7 @@ const IndexInner = () => {
                     value={cpc > 0 ? fmtCurrency(cpc) : "—"}
                     sub={periodClicks > 0 ? `${periodClicks.toLocaleString("pt-BR")} cliques` : "sem cliques no período"}
                     spark={sparks.cpc}
-                    delta={delta(cpcOf(cur), cpcOf(prev), false)}
+                    delta={sameHour ? delta(sameHour.cpc[0], sameHour.cpc[1], false, false, sameHour.labelAds) : delta(cpcOf(cur), cpcOf(prev), false)}
                   />
                   <StatCard
                     icon={ScanEye}
@@ -1881,7 +1912,7 @@ const IndexInner = () => {
                     value={sm ? `${sm.viewability.toFixed(1).replace(".", ",")}%` : "—"}
                     sub="GAM · Active View"
                     spark={sparks.viewability}
-                    delta={delta(viewOf(cur), viewOf(prev))}
+                    delta={sameHour ? null : delta(viewOf(cur), viewOf(prev))}
                   />
                 </section>
               );
