@@ -27,6 +27,7 @@ import { IntegrationsPanel } from "@/components/dashboard/IntegrationsPanel";
 import { FilterBar, presetFromRange, DATE_PRESETS, type DashboardFilters, type DatePresetKey } from "@/components/dashboard/FilterBar";
 import { TopBar, ZorviaMark, SitePicker, PeriodPills } from "@/components/dashboard/TopBar";
 import { LastHourStrip, PendingCard, summarizeHours } from "@/components/dashboard/LastHourStrip";
+import { RoiNoDelayCard } from "@/components/dashboard/RoiNoDelayCard";
 import { KpiCard, ResultHero, StatCard } from "@/components/dashboard/KpiCard";
 import { GlobalSiteSelector } from "@/components/dashboard/GlobalSiteSelector";
 import { FilterProvider, useDashboardFilters } from "@/contexts/FilterContext";
@@ -378,6 +379,26 @@ const IndexInner = () => {
     },
     enabled: filters.siteId !== "all",
     staleTime: 30 * 60_000,
+  });
+
+  // "ROI sem atraso": gasto e receita POR HORA (função roi-hourly) para hoje, ontem e 7 dias atrás.
+  // Só faz sentido com um site, período "Hoje" e sem filtro de campanha. Se a função não estiver
+  // publicada a consulta falha e o cartão simplesmente não aparece.
+  const roiHourlyEnabled = filters.siteId !== "all" && filters.campaignId === "all"
+    && presetFromRange(filters.fromDate, filters.toDate) === "today";
+  const roiHourlyDates = [0, 1, 7].map((n) => new Date(Date.now() - 3 * 3600_000 - n * 86_400_000).toISOString().slice(0, 10));
+  const roiHourlyQuery = useQuery<any[]>({
+    queryKey: ["roi-hourly", filters.siteId, ...roiHourlyDates],
+    queryFn: async () => Promise.all(roiHourlyDates.map(async (date) => {
+      const { data: res, error } = await supabase.functions.invoke<any>("roi-hourly", { body: { site_id: filters.siteId, date } });
+      if (error) throw error;
+      if (res?.error) throw new Error(String(res.error));
+      return res ?? {};
+    })),
+    enabled: roiHourlyEnabled,
+    staleTime: 5 * 60_000,
+    refetchInterval: 10 * 60_000,
+    retry: false,
   });
 
   // Receita REAL do GAM no range exato (sem ampliar lookback). Usado pra mostrar o total verdadeiro
@@ -1511,13 +1532,33 @@ const IndexInner = () => {
                   return { impressions, valueBRL, hours: sum.delay };
                 })();
                     const includesToday = range.to >= brtToday;
+                    // ROI sem atraso: corta gasto e receita na última hora cheia do GAM (regra dos 85% vs ontem)
+                    const noDelay = (() => {
+                      if (!roiHourlyEnabled || !roiHourlyQuery.data) return null;
+                      const cutoff = summarizeHours(gamLastHourQuery.data as any, gamYesterdayQuery.data as any).lastFull;
+                      if (cutoff == null || cutoff < 0) return null;
+                      const netF = selectedNetFactor;
+                      const cut = (r: any): { spend: number; revenue: number; profit: number; roi: number } | null => {
+                        if (!r?.ok) return null;
+                        const sumTo = (m: Record<string, number> | undefined) =>
+                          Object.entries(m ?? {}).reduce((acc, [h, v]) => (Number(h) <= cutoff ? acc + Number(v) : acc), 0);
+                        const spend = sumTo(r.spendByHour);
+                        const revNative = sumTo(r.revenueByHour);
+                        const revenue = (String(r.currency ?? "USD").toUpperCase() === "BRL" ? revNative : revNative * usdBrl) * netF;
+                        const profit = revenue - spend;
+                        return { spend, revenue, profit, roi: spend > 0 ? (profit / spend) * 100 : 0 };
+                      };
+                      const [t, y, w] = roiHourlyQuery.data.map(cut);
+                      if (!t || t.spend <= 0) return null;
+                      return { cutoff, today: t, yesterday: y, weekAgo: w };
+                    })();
                     const projection = gamPending && includesToday && totals.spend > 0
                       ? { profit: totals.profit + gamPending.valueBRL, roi: ((totals.profit + gamPending.valueBRL) / totals.spend) * 100 }
                       : null;
                     const showPending = !!gamPending && gamPending.hours > 0 && gamPending.impressions > 0;
                     return (
-                      <div className={cn("grid grid-cols-1 gap-3 lg:gap-5", showPending && "lg:grid-cols-3")}>
-                        <div className={cn("min-w-0", showPending && "lg:col-span-2")}>
+                      <div className={cn("grid grid-cols-1 gap-3 lg:gap-5", (showPending || noDelay) && "lg:grid-cols-3", showPending && noDelay && "lg:grid-cols-4")}>
+                        <div className={cn("min-w-0", (showPending || noDelay) && "lg:col-span-2")}>
                         <LastHourStrip
                           siteSelected={filters.siteId !== "all"}
                           gam={{
@@ -1530,6 +1571,9 @@ const IndexInner = () => {
                           ads={{ name: "Google Ads", data: adsLastHourQuery.data as any, yesterday: adsYesterdayQuery.data as any, loading: adsLastHourQuery.isLoading && filters.siteId !== "all", error: adsLastHourQuery.isError }}
                         />
                         </div>
+                        {noDelay && (
+                          <RoiNoDelayCard cutoffHour={noDelay.cutoff} today={noDelay.today} yesterday={noDelay.yesterday} weekAgo={noDelay.weekAgo} />
+                        )}
                         {showPending && <PendingCard pending={gamPending!} projection={projection} />}
                       </div>
                     );
