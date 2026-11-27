@@ -1205,6 +1205,74 @@ const IndexInner = () => {
   const [menuOpen, setMenuOpen] = useState(false);
   const activeTabMeta = TABS.find((t) => t.value === activeTab) ?? TABS[0];
 
+  // Atualização por hora, "Falta entrar" e "ROI sem atraso" (calculados uma vez; o cartão Resultado também usa)
+  const hourly = (() => {
+    const includesToday = range.to >= brtToday;
+    const gamSum = summarizeGam(gamLastHourQuery.data as any, adsLastHourQuery.data as any, gamYesterdayQuery.data as any, adsYesterdayQuery.data as any);
+    const adsSum = summarizeAds(adsLastHourQuery.data as any);
+    const [roiT, roiY, roiW] = roiHourlyQuery.data ?? [];
+    const toBrl = (r: any, v: number) => (String(r?.currency ?? "USD").toUpperCase() === "BRL" ? v : v * rateFor(r?.date));
+
+    // Falta entrar no GAM: tráfego do Ads das horas atrasadas (e da hora atual) × receita por tráfego típica de hoje
+    const gamPending = (() => {
+      if (gamSum.delay == null || gamSum.delay <= 0 || !roiT?.ok) return null;
+      const traffic = adsTraffic(adsLastHourQuery.data as any);
+      const rev = (r: any, h: number) => Number(r?.revenueByHour?.[h] ?? 0);
+      let rSum = 0, tSum = 0;
+      for (let h = 0; h <= (gamSum.lastFull ?? -1); h++) { const t = traffic.get(h) ?? 0; if (t > 0) { tSum += t; rSum += rev(roiT, h); } }
+      if (tSum <= 0 || rSum <= 0) return null;
+      const perTraffic = rSum / tSum;
+      const hoursToFill = [...gamSum.lateHours, brtHour()];
+      let missingNative = 0, missingImpr = 0;
+      const gamToday = new Map<number, number>(((gamLastHourQuery.data as any)?.hours ?? []).map((x: any) => [Number(x.hour), Number(x.impressions) || 0]));
+      for (const h of hoursToFill) {
+        const t = traffic.get(h) ?? 0;
+        missingNative += Math.max(0, t * perTraffic - rev(roiT, h));
+        if (gamSum.typicalRatio) missingImpr += Math.max(0, t * gamSum.typicalRatio - (gamToday.get(h) ?? 0));
+      }
+      const valueBRL = toBrl(roiT, missingNative) * selectedNetFactor;
+      return valueBRL > 0 ? { impressions: missingImpr, valueBRL, hours: gamSum.delay } : null;
+    })();
+
+    // ROI sem atraso: gasto e receita cortados na última hora cheia do GAM, vs ontem e 7 dias atrás
+    const isTodayPreset = presetFromRange(filters.fromDate, filters.toDate) === "today";
+    const noDelay = (() => {
+      if (!roiHourlyEnabled || !isTodayPreset) return null;
+      const cutoff = gamSum.lastFull;
+      if (roiHourlyQuery.isLoading) return { state: "loading" as const };
+      if (roiHourlyQuery.isError) return { state: "error" as const, msg: String((roiHourlyQuery.error as any)?.message ?? roiHourlyQuery.error) };
+      if (cutoff == null || cutoff < 0) return null;
+      const cut = (r: any) => {
+        if (!r?.ok) return null;
+        const sumTo = (m: Record<string, number> | undefined) =>
+          Object.entries(m ?? {}).reduce((acc, [h, v]) => (Number(h) <= cutoff ? acc + Number(v) : acc), 0);
+        const spend = sumTo(r.spendByHour);
+        const revenue = toBrl(r, sumTo(r.revenueByHour)) * selectedNetFactor;
+        const profit = revenue - spend;
+        return { spend, revenue, profit, roi: spend > 0 ? (profit / spend) * 100 : 0 };
+      };
+      const t = cut(roiT);
+      if (!t || t.spend <= 0) return null;
+      return { state: "ok" as const, cutoff, today: t, yesterday: cut(roiY), weekAgo: cut(roiW) };
+    })();
+    // "Quando entrar": gasto do Ads até agora × (receita GAM que já entrou + o que falta entrar), tudo da roi-hourly
+    const projection = (() => {
+      if (!gamPending) return null;
+      if (roiT?.ok) {
+        const all = (m: Record<string, number> | undefined) => Object.values(m ?? {}).reduce((acc, v) => acc + Number(v), 0);
+        const spendAll = all(roiT.spendByHour);
+        const revAll = toBrl(roiT, all(roiT.revenueByHour)) * selectedNetFactor + gamPending.valueBRL;
+        if (spendAll > 0) return { profit: revAll - spendAll, roi: ((revAll - spendAll) / spendAll) * 100 };
+      }
+      return totals.spend > 0
+        ? { profit: totals.profit + gamPending.valueBRL, roi: ((totals.profit + gamPending.valueBRL) / totals.spend) * 100 }
+        : null;
+    })();
+    const showPending = !!gamPending;
+    const showNoDelay = !!noDelay;
+    return { includesToday, gamSum, adsSum, gamPending, noDelay, projection, showPending: includesToday && showPending, showNoDelay: includesToday && showNoDelay, isTodayPreset };
+  })();
+
   return (
     <div className="min-h-screen bg-background pb-24 md:pb-0 md:flex md:items-start">
       {/* Menu lateral (desktop): as 14 ferramentas ficam sempre à vista */}
@@ -1571,61 +1639,8 @@ const IndexInner = () => {
                   </div>
 
                   {(() => {
-                    // Cards de hora só fazem sentido quando o período inclui hoje (dia fechado não tem atraso)
-                    const includesToday = range.to >= brtToday;
-                    if (!includesToday) return null;
-                    const gamSum = summarizeGam(gamLastHourQuery.data as any, adsLastHourQuery.data as any, gamYesterdayQuery.data as any, adsYesterdayQuery.data as any);
-                    const adsSum = summarizeAds(adsLastHourQuery.data as any);
-                    const [roiT, roiY, roiW] = roiHourlyQuery.data ?? [];
-                    const toBrl = (r: any, v: number) => (String(r?.currency ?? "USD").toUpperCase() === "BRL" ? v : v * rateFor(r?.date));
-
-                    // Falta entrar no GAM: tráfego do Ads das horas atrasadas (e da hora atual) × receita por tráfego típica de hoje
-                    const gamPending = (() => {
-                      if (gamSum.delay == null || gamSum.delay <= 0 || !roiT?.ok) return null;
-                      const traffic = adsTraffic(adsLastHourQuery.data as any);
-                      const rev = (r: any, h: number) => Number(r?.revenueByHour?.[h] ?? 0);
-                      let rSum = 0, tSum = 0;
-                      for (let h = 0; h <= (gamSum.lastFull ?? -1); h++) { const t = traffic.get(h) ?? 0; if (t > 0) { tSum += t; rSum += rev(roiT, h); } }
-                      if (tSum <= 0 || rSum <= 0) return null;
-                      const perTraffic = rSum / tSum;
-                      const hoursToFill = [...gamSum.lateHours, brtHour()];
-                      let missingNative = 0, missingImpr = 0;
-                      const gamToday = new Map<number, number>(((gamLastHourQuery.data as any)?.hours ?? []).map((x: any) => [Number(x.hour), Number(x.impressions) || 0]));
-                      for (const h of hoursToFill) {
-                        const t = traffic.get(h) ?? 0;
-                        missingNative += Math.max(0, t * perTraffic - rev(roiT, h));
-                        if (gamSum.typicalRatio) missingImpr += Math.max(0, t * gamSum.typicalRatio - (gamToday.get(h) ?? 0));
-                      }
-                      const valueBRL = toBrl(roiT, missingNative) * selectedNetFactor;
-                      return valueBRL > 0 ? { impressions: missingImpr, valueBRL, hours: gamSum.delay } : null;
-                    })();
-
-                    // ROI sem atraso: gasto e receita cortados na última hora cheia do GAM, vs ontem e 7 dias atrás
-                    const isTodayPreset = presetFromRange(filters.fromDate, filters.toDate) === "today";
-                    const noDelay = (() => {
-                      if (!roiHourlyEnabled || !isTodayPreset) return null;
-                      const cutoff = gamSum.lastFull;
-                      if (roiHourlyQuery.isLoading) return { state: "loading" as const };
-                      if (roiHourlyQuery.isError) return { state: "error" as const, msg: String((roiHourlyQuery.error as any)?.message ?? roiHourlyQuery.error) };
-                      if (cutoff == null || cutoff < 0) return null;
-                      const cut = (r: any) => {
-                        if (!r?.ok) return null;
-                        const sumTo = (m: Record<string, number> | undefined) =>
-                          Object.entries(m ?? {}).reduce((acc, [h, v]) => (Number(h) <= cutoff ? acc + Number(v) : acc), 0);
-                        const spend = sumTo(r.spendByHour);
-                        const revenue = toBrl(r, sumTo(r.revenueByHour)) * selectedNetFactor;
-                        const profit = revenue - spend;
-                        return { spend, revenue, profit, roi: spend > 0 ? (profit / spend) * 100 : 0 };
-                      };
-                      const t = cut(roiT);
-                      if (!t || t.spend <= 0) return null;
-                      return { state: "ok" as const, cutoff, today: t, yesterday: cut(roiY), weekAgo: cut(roiW) };
-                    })();
-                    const projection = gamPending && totals.spend > 0
-                      ? { profit: totals.profit + gamPending.valueBRL, roi: ((totals.profit + gamPending.valueBRL) / totals.spend) * 100 }
-                      : null;
-                    const showPending = !!gamPending;
-                    const showNoDelay = !!noDelay;
+                    if (!hourly.includesToday) return null;
+                    const { gamSum, adsSum, gamPending, noDelay, projection, showPending, showNoDelay } = hourly;
                     return (
                       <div className={cn("grid grid-cols-1 gap-3 lg:gap-5", (showPending || showNoDelay) && "lg:grid-cols-3", showPending && showNoDelay && "lg:grid-cols-4")}>
                         <div className={cn("min-w-0", (showPending || showNoDelay) && "lg:col-span-2")}>
@@ -1723,12 +1738,17 @@ const IndexInner = () => {
                   <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-5">
                     <ResultHero
                       className="col-span-2"
-                      period={periodTag}
-                      roi={totals.roi}
-                      profit={totals.profit}
-                      revenue={revenueBrl}
-                      spend={totals.spend}
-                      hasData={hasData}
+                      {...(hourly.isTodayPreset && hourly.noDelay?.state === "ok"
+                        ? {
+                            period: `Hoje até ${String((hourly.noDelay.cutoff + 1) % 24).padStart(2, "0")}h (sem atraso)`,
+                            roi: hourly.noDelay.today.roi,
+                            profit: hourly.noDelay.today.profit,
+                            revenue: hourly.noDelay.today.revenue,
+                            spend: hourly.noDelay.today.spend,
+                            hasData: true,
+                            note: `Dia até agora: gasto ${fmtBRLShort(totals.spend)} · receita ${fmtBRLShort(revenueBrl)} (receita do GAM atrasada) · ROI ${fmtPercent(totals.roi)}`,
+                          }
+                        : { period: periodTag, roi: totals.roi, profit: totals.profit, revenue: revenueBrl, spend: totals.spend, hasData })}
                       tag={roiDiff != null ? `${roiDiff >= 0 ? "▲" : "▼"} ${Math.abs(roiDiff).toFixed(1).replace(".", ",")} p.p. vs média 7d` : `ROAS ${totals.roas.toFixed(2).replace(".", ",")}x`}
                       title={
                         realGamRevenueNetDisplay > 0

@@ -141,6 +141,8 @@ interface ResultHeroProps {
   lines: ResultLine[];
   title?: string;
   className?: string;
+  /** Linha extra abaixo de Receita · Gasto (ex.: o dia até agora, quando o principal é o recorte sem atraso). */
+  note?: string | null;
 }
 
 /**
@@ -148,7 +150,7 @@ interface ResultHeroProps {
  * Lucro → verde-limão com tinta verde-floresta. Prejuízo → vermelho-claro com tinta vinho.
  * Nunca número colorido em cima do limão.
  */
-export function ResultHero({ period, roi, profit, revenue, spend, hasData, tag, lines, title, className }: ResultHeroProps) {
+export function ResultHero({ period, roi, profit, revenue, spend, hasData, tag, lines, title, className, note }: ResultHeroProps) {
   const [goal, setGoal] = useState(30);
   useEffect(() => setGoal(readGoal()), []);
   const changeGoal = (d: number) => {
@@ -208,6 +210,7 @@ export function ResultHero({ period, roi, profit, revenue, spend, hasData, tag, 
       <p className={cn("-mt-1 text-[13px]", sub)}>
         Receita {fmtBRLShort(revenue)} · Gasto {fmtBRLShort(spend)}
       </p>
+      {note && <p className={cn("-mt-2 text-xs", sub)}>{note}</p>}
 
       {/* Meta de ROI */}
       <div className="flex flex-col gap-1.5">
