@@ -16,7 +16,7 @@ interface Props {
 // diferente com a rede. Editável direto aqui — sem precisar entrar em Regras/Automação,
 // que só tinha um valor global (e nem era usado no cálculo real, só aqui/na engine agora).
 export function SiteRevShareEditor({ sites, defaultPct, onSaved }: Props) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
 
@@ -52,7 +52,7 @@ export function SiteRevShareEditor({ sites, defaultPct, onSaved }: Props) {
   };
 
   return (
-    <div className="rounded-xl border border-border bg-card">
+    <div className="rounded-[22px] bg-card shadow-soft">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}

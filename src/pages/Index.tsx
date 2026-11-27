@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   BarChart3, DollarSign, Plus, RefreshCw, TrendingDown,
-  TrendingUp, Wallet, Settings, Plug, LayoutDashboard, MapPin, Repeat, Globe, Bot, Sparkles, CalendarDays, Rocket, History, UserCog, Menu, Facebook, Check, ChevronDown,
+  TrendingUp, Wallet, Settings, Plug, LayoutDashboard, MapPin, Repeat, Globe, Bot, Sparkles, CalendarDays, Rocket, History, UserCog, Menu, Facebook, Check, ChevronDown, ArrowUpRight, Bell,
 } from "lucide-react";
 import { useCurrentRole } from "@/hooks/useCurrentRole";
 import { Button } from "@/components/ui/button";
@@ -24,8 +24,8 @@ import { MetaRoiCard } from "@/components/dashboard/MetaRoiCard";
 import { CampaignsTable } from "@/components/dashboard/CampaignsTable";
 import { RulesPanel } from "@/components/dashboard/RulesPanel";
 import { IntegrationsPanel } from "@/components/dashboard/IntegrationsPanel";
-import { FilterBar, presetFromRange, DATE_PRESETS, type DashboardFilters } from "@/components/dashboard/FilterBar";
-import { TopBar } from "@/components/dashboard/TopBar";
+import { FilterBar, presetFromRange, DATE_PRESETS, type DashboardFilters, type DatePresetKey } from "@/components/dashboard/FilterBar";
+import { TopBar, ZorviaMark, SitePicker, PeriodPills } from "@/components/dashboard/TopBar";
 import { KpiCard, MiniStrip } from "@/components/dashboard/KpiCard";
 import { GlobalSiteSelector } from "@/components/dashboard/GlobalSiteSelector";
 import { FilterProvider, useDashboardFilters } from "@/contexts/FilterContext";
@@ -70,6 +70,7 @@ const IndexInner = () => {
   const { filters, setFilters, range } = useDashboardFilters();
   const [showDebug, setShowDebug] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
+  const [showRevShare, setShowRevShare] = useState(false);
   const allSites = useAllSitesOnboarding(!!user);
   const selectedSite = filters.siteId !== "all"
     ? data.sites.find((s) => s.id === filters.siteId)
@@ -879,6 +880,23 @@ const IndexInner = () => {
     void data.refresh();
   };
 
+  const pickSite = (siteId: string) => {
+    const linked = siteId === "all"
+      ? []
+      : data.links.filter((l) => l.site_id === siteId).map((l) => l.google_account_id);
+    handleFilterChange({ ...filters, siteId, googleAccountIds: linked });
+  };
+  const pickPreset = (key: DatePresetKey) => {
+    const preset = DATE_PRESETS.find((p) => p.key === key);
+    if (!preset) return;
+    const r = preset.range();
+    handleFilterChange({ ...filters, fromDate: r.from, toDate: r.to });
+  };
+  const goToSection = (id: string) => {
+    setActiveTab("dashboard");
+    window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+  };
+
   const handleAcknowledge = async (id: string) => {
     await data.acknowledgeAlert(id);
   };
@@ -1065,17 +1083,15 @@ const IndexInner = () => {
   const activeTabMeta = TABS.find((t) => t.value === activeTab) ?? TABS[0];
 
   return (
-    <div className="min-h-screen bg-background pb-20 md:pb-0 md:flex md:items-start">
+    <div className="min-h-screen bg-background pb-24 md:pb-0 md:flex md:items-start">
       {/* Menu lateral (desktop): as 14 ferramentas ficam sempre à vista */}
       <aside className="hidden md:block sticky top-0 h-screen w-[256px] shrink-0 p-3">
-        <div className="h-full flex flex-col gap-4 rounded-[22px] border border-border bg-card p-3 shadow-soft">
-          <div className="flex items-center gap-2.5 px-2 pt-1">
-            <div className="h-10 w-10 shrink-0 rounded-xl bg-hero flex items-center justify-center">
-              <BarChart3 className="h-5 w-5 text-white" />
-            </div>
+        <div className="h-full flex flex-col gap-4 rounded-[22px] bg-card px-3.5 py-[18px] shadow-soft">
+          <div className="flex items-center gap-2.5 px-1.5">
+            <ZorviaMark />
             <div className="min-w-0 leading-tight">
-              <p className="font-display text-[17px] font-bold tracking-tight truncate">ZORVIA LTDA</p>
-              <p className="text-xs text-muted-foreground truncate">{data.isGuest ? "modo livre" : user?.email ?? "—"}</p>
+              <p className="font-display text-[17px] font-bold truncate">ZORVIA LTDA</p>
+              <p className="text-xs text-muted-foreground truncate">{data.isGuest ? "modo livre" : `logado: ${user?.email ?? "—"}`}</p>
             </div>
           </div>
           <nav aria-label="Ferramentas" className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-0.5">
@@ -1089,8 +1105,8 @@ const IndexInner = () => {
                   onClick={() => setActiveTab(t.value)}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "w-full flex items-center gap-3 rounded-xl px-3 min-h-[40px] text-sm text-left transition-colors",
-                    active ? "bg-hero text-white font-semibold" : "text-foreground hover:bg-accent",
+                    "w-full flex items-center gap-[11px] rounded-xl px-3 min-h-[40px] text-[13.5px] text-left transition-colors",
+                    active ? "bg-primary text-white font-semibold" : "text-foreground hover:bg-raised",
                   )}
                 >
                   <Icon className="h-4 w-4 shrink-0" />
@@ -1099,16 +1115,33 @@ const IndexInner = () => {
               );
             })}
           </nav>
-          <div className="rounded-2xl bg-secondary p-3 text-xs space-y-1.5">
-            <p className="font-semibold uppercase tracking-wide text-muted-foreground">Sincronização</p>
-            <p className="flex items-center gap-2">
-              <span className={cn("h-2 w-2 rounded-full", allSites.processingCount > 0 ? "bg-warning animate-pulse" : "bg-success")} />
-              {allSites.processingCount > 0 ? `Sincronizando ${allSites.processingCount} sites` : "Dados atualizados"}
-            </p>
-            <p className="flex items-center justify-between gap-2">
-              <span className="text-muted-foreground">Dólar</span>
-              <span className="font-display font-semibold tabular-nums">R$ {usdBrl.toFixed(4).replace(".", ",")}</span>
-            </p>
+          <div className="rounded-2xl bg-raised p-3.5 text-[13px] flex flex-col gap-2">
+            <p className="text-xs font-semibold uppercase tracking-[.06em] text-muted-foreground">Fontes de dados</p>
+            {(() => {
+              const shortDate = (v?: string | null) => {
+                if (!v) return "—";
+                const d = String(v).slice(0, 10);
+                return /^\d{4}-\d{2}-\d{2}$/.test(d) ? `até ${d.slice(8, 10)}/${d.slice(5, 7)}` : String(v);
+              };
+              const busy = allSites.processingCount > 0;
+              return (
+                <>
+                  <p className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-[7px]"><span className={cn("h-[7px] w-[7px] rounded-full", busy ? "bg-warning animate-pulse" : "bg-success")} />Google Ads</span>
+                    <span className="text-muted-foreground">{shortDate(adsFreshnessQuery.data ?? null)}</span>
+                  </p>
+                  <p className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-[7px]"><span className={cn("h-[7px] w-[7px] rounded-full", busy ? "bg-warning animate-pulse" : "bg-success")} />GAM</span>
+                    <span className="text-muted-foreground">{shortDate(gamFreshnessQuery.data?.date ?? null)}</span>
+                  </p>
+                  <p className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-[7px]"><span className="h-[7px] w-[7px] rounded-full bg-warning" />Dólar</span>
+                    <span className="font-display font-semibold tabular-nums">R$ {usdBrl.toFixed(4).replace(".", ",")}</span>
+                  </p>
+                  {busy && <p className="text-xs text-muted-foreground">Sincronizando {allSites.processingCount} site(s)…</p>}
+                </>
+              );
+            })()}
             <button
               type="button"
               onClick={() => void allSites.syncAll(true, range)}
@@ -1126,26 +1159,21 @@ const IndexInner = () => {
         </div>
       </aside>
       <div className="min-w-0 flex-1">
-      <header className="border-b border-border bg-card/80 backdrop-blur-sm sticky top-0 z-20 md:static md:border-0 md:bg-transparent md:backdrop-blur-none">
-        <div className="w-full max-w-[3440px] mx-auto px-3 sm:px-4 lg:px-6 py-3 md:pt-5 md:pb-0 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+      <header className="bg-background/95 backdrop-blur-sm sticky top-0 z-20 md:static md:bg-transparent md:backdrop-blur-none">
+        <div className="w-full max-w-[3440px] mx-auto px-3.5 sm:px-4 lg:px-6 py-3 md:pt-5 md:pb-0 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 md:hidden">
             {/* Mobile hamburger */}
             <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
               <SheetTrigger asChild>
-                <Button variant="outline" size="icon" className="md:hidden h-10 w-10 shrink-0" aria-label="Abrir menu">
+                <button type="button" className="hidden" aria-label="Abrir menu">
                   <Menu className="h-5 w-5" />
-                </Button>
+                </button>
               </SheetTrigger>
-              <SheetContent side="left" className="w-[86vw] max-w-[340px] p-0 flex flex-col bg-background/95 backdrop-blur-sm">
-                <SheetHeader className="px-4 py-4 border-b">
-                  <SheetTitle className="flex items-center gap-2">
-                    <div className="h-8 w-8 rounded-lg bg-gradient-primary flex items-center justify-center shadow-glow">
-                      <BarChart3 className="h-4 w-4 text-primary-foreground" />
-                    </div>
-                    <span>ZORVIA LTDA</span>
-                  </SheetTitle>
+              <SheetContent side="bottom" className="max-h-[88vh] rounded-t-[24px] border-0 bg-card p-0 flex flex-col">
+                <SheetHeader className="px-5 pt-4 pb-2 text-left">
+                  <SheetTitle className="font-display text-lg font-bold">Ferramentas</SheetTitle>
                 </SheetHeader>
-                <nav className="flex-1 overflow-y-auto p-2">
+                <nav className="flex-1 overflow-y-auto px-3 pb-2 grid grid-cols-2 gap-1.5 content-start">
                   {TABS.map((t) => {
                     const Icon = t.icon;
                     const active = activeTab === t.value;
@@ -1155,10 +1183,10 @@ const IndexInner = () => {
                         type="button"
                         onClick={() => { setActiveTab(t.value); setMenuOpen(false); }}
                         className={cn(
-                          "w-full flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium text-left transition-colors",
+                          "w-full flex items-center gap-2.5 rounded-[14px] px-3 min-h-[50px] text-[13px] font-medium text-left transition-colors",
                           active
-                            ? "bg-gradient-primary text-primary-foreground shadow-glow"
-                            : "hover:bg-accent text-foreground/80",
+                            ? "bg-primary text-white font-semibold"
+                            : "bg-raised text-foreground",
                         )}
                       >
                         <Icon className="h-4 w-4 shrink-0" />
@@ -1167,7 +1195,7 @@ const IndexInner = () => {
                     );
                   })}
                 </nav>
-                <div className="border-t p-3 space-y-2 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+                <div className="border-t border-border p-3 grid grid-cols-2 gap-2 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] [&>button]:rounded-full [&>a]:rounded-full">
                   <Button
                     variant="outline"
                     size="sm"
@@ -1227,26 +1255,31 @@ const IndexInner = () => {
               </SheetContent>
             </Sheet>
 
-            <div className="h-10 w-10 rounded-lg bg-hero flex items-center justify-center shrink-0 md:hidden">
-              <BarChart3 className="h-5 w-5 text-white" />
-            </div>
-            <div className="min-w-0">
-              <h1 className="font-display text-base md:text-xl font-bold tracking-tight truncate">
-                {activeTabMeta.label}
+            <ZorviaMark size={36} />
+            <div className="min-w-0 flex-1 leading-tight">
+              <h1 className="font-display text-lg font-bold truncate">
+                {activeTab === "dashboard" ? "Visão geral" : activeTabMeta.label}
               </h1>
-              <p className="text-[11px] md:text-xs text-muted-foreground truncate">
-                {data.isGuest ? "modo livre" : `logado: ${user?.email ?? "—"}`}
-                {filters.siteId !== "all" && (
-                  <> • site={selectedSite?.name ?? filters.siteId.slice(0, 8)}</>
-                )}
+              <p className="text-xs text-muted-foreground truncate">
+                ZORVIA LTDA · {(() => {
+                  const p = presetFromRange(filters.fromDate, filters.toDate);
+                  return p ? (DATE_PRESETS.find((x) => x.key === p)?.label ?? "Período") : "Período";
+                })()}
               </p>
             </div>
-            
-            {/* Mobile-only Update Button in Header */}
+            <SitePicker sites={data.sites} siteId={filters.siteId} onSite={pickSite}>
+              <button type="button" aria-label="Escolher site" className="flex h-10 max-w-[140px] items-center gap-1.5 rounded-full bg-card pl-3.5 pr-3 text-[13px] font-semibold shadow-soft">
+                <span className="truncate">{selectedSite?.name ?? "Todos"}</span>
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+              </button>
+            </SitePicker>
+
+            {/* Celular: atualizar gastos */}
             <Button
               variant="outline"
               size="icon"
-              className="md:hidden h-10 w-10 shrink-0 ml-auto border-primary/20 text-primary hover:bg-primary/10"
+              aria-label="Atualizar gastos"
+              className="md:hidden h-10 w-10 shrink-0 rounded-full border-0 bg-hero text-lime hover:bg-hero/90"
               onClick={() => {
                 handleRefresh();
                 void allSites.syncAll(true, range);
@@ -1272,38 +1305,15 @@ const IndexInner = () => {
               })()}
               sites={data.sites}
               siteId={filters.siteId}
-              onSite={(siteId) => {
-                const linked = siteId === "all"
-                  ? []
-                  : data.links.filter((l) => l.site_id === siteId).map((l) => l.google_account_id);
-                handleFilterChange({ ...filters, siteId, googleAccountIds: linked });
-              }}
+              onSite={pickSite}
               activePreset={presetFromRange(filters.fromDate, filters.toDate)}
-              onPreset={(key) => {
-                const preset = DATE_PRESETS.find((p) => p.key === key);
-                if (!preset) return;
-                const r = preset.range();
-                handleFilterChange({ ...filters, fromDate: r.from, toDate: r.to });
-              }}
+              onPreset={pickPreset}
               onRefresh={() => {
                 handleRefresh();
                 void allSites.syncAll(true, range);
               }}
               busy={syncing || allSites.processingCount > 0}
               busyCount={allSites.processingCount}
-            />
-          </div>
-          {/* Mobile: global site selector below title */}
-          <div className="md:hidden">
-            <GlobalSiteSelector
-              sites={data.sites}
-              links={data.links}
-              onChange={(siteId) => {
-                const linked = siteId === "all"
-                  ? []
-                  : data.links.filter((l) => l.site_id === siteId).map((l) => l.google_account_id);
-                handleFilterChange({ ...filters, siteId, googleAccountIds: linked });
-              }}
             />
           </div>
         </div>
@@ -1329,7 +1339,7 @@ const IndexInner = () => {
           </TabsList>
           </div>
 
-          <TabsContent value="dashboard" className="space-y-[18px] mt-4 md:mt-2">
+          <TabsContent value="dashboard" className="space-y-3.5 md:space-y-[18px] mt-1 md:mt-2">
             <DashboardErrorBoundary tabName="Dashboard">
             {(() => {
               const fmtFresh = (iso: string | null) => {
@@ -1351,7 +1361,28 @@ const IndexInner = () => {
               const chip = "inline-flex items-center gap-1.5 h-[30px] px-3 rounded-full bg-card text-xs font-medium text-muted-foreground shadow-soft";
               return (
                 <>
-                  <div>
+                  <section aria-label="Lucro do período" className="md:hidden relative overflow-hidden rounded-[24px] bg-lime px-[18px] pt-[18px] pb-4 text-hero">
+                    <svg aria-hidden="true" width="220" height="220" viewBox="0 0 220 220" className="absolute -right-[60px] -bottom-[90px] opacity-35"><circle cx="110" cy="110" r="80" fill="none" stroke="#7FD653" strokeWidth="34" /></svg>
+                    <div className="relative flex items-start justify-between">
+                      <span className="text-[13px] font-semibold">Lucro · {periodText}</span>
+                      <span className="inline-flex h-[22px] items-center rounded-full bg-hero px-2 text-xs font-semibold text-lime">ROI {fmtPercent(totals.roi)}</span>
+                    </div>
+                    <div className={cn("relative mt-1.5 font-display text-[40px] font-bold leading-[1.1] tabular-nums", totals.profit < 0 && "text-danger")}>{fmtCurrency(totals.profit)}</div>
+                    <div className="relative mt-0.5 text-[13px] opacity-85">Receita {fmtCurrency(totals.profit + totals.spend)} · Gasto {fmtCurrency(totals.spend)}</div>
+                    <div className="relative mt-4 flex gap-2">
+                      <SitePicker sites={data.sites} siteId={filters.siteId} onSite={pickSite} align="start">
+                        <button type="button" className="h-11 flex-1 rounded-full bg-white text-[13.5px] font-semibold text-hero">Trocar site</button>
+                      </SitePicker>
+                      <button type="button" onClick={() => goToSection("campanhas")} className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-hero text-[13.5px] font-semibold text-white">
+                        Campanhas <ArrowUpRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </section>
+                  <div className="md:hidden">
+                    <PeriodPills scroll active={presetFromRange(filters.fromDate, filters.toDate)} onPick={pickPreset} />
+                  </div>
+
+                  <div className="hidden md:block">
                     <h2 className="font-display text-[34px] sm:text-[40px] font-bold tracking-tight leading-[1.1]">Visão geral</h2>
                     <p className="mt-1 text-sm text-muted-foreground">
                       Google Ads → Ad Manager · {selectedSite?.name ?? "Todos os sites"} · {periodText}
@@ -1359,13 +1390,21 @@ const IndexInner = () => {
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="-mx-3.5 flex flex-nowrap items-center gap-1.5 overflow-x-auto px-3.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:mx-0 md:flex-wrap md:gap-2 md:px-0 [&>*]:shrink-0">
                     <span className={chip}>GAM líquido (−{revSharePctLabel})</span>
                     <span className={chip}>{isBrlSite ? "BRL nativo (GAM)" : "USD nativo (GAM)"}</span>
                     <span className={chip}>
-                      {gamFreshnessQuery.isLoading ? "Ad Manager…" : (gamInfo?.label?.replace("Ad Manager salvo até:", "Ad Manager até") ?? "Ad Manager —")}
+                      {gamFreshnessQuery.isLoading ? "Ad Manager…" : (gamInfo?.label?.replace("Ad Manager salvo até:", "Ad Manager até").replace(/(\d{4})-(\d{2})-(\d{2})/, "$3/$2") ?? "Ad Manager —")}
                     </span>
-                    <span className={chip}>Google Ads atualizado {fmtFresh(adsAt)}</span>
+                    {adsAt && <span className={chip}>Google Ads atualizado {fmtFresh(adsAt)}</span>}
+                    <button
+                      type="button"
+                      aria-expanded={showRevShare}
+                      className={cn(chip, "text-foreground hover:bg-raised")}
+                      onClick={() => setShowRevShare((v) => !v)}
+                    >
+                      Revshare por site <ChevronDown className={cn("h-3 w-3 transition-transform", showRevShare && "rotate-180")} />
+                    </button>
                     {filters.siteId !== "all" && gamLastHourQuery.data?.label && (
                       <span className={chip} title="Direto do GAM, quebrado por hora">🕐 {gamLastHourQuery.data.label}</span>
                     )}
@@ -1389,7 +1428,7 @@ const IndexInner = () => {
                     <button
                       type="button"
                       aria-expanded={showFilters}
-                      className={cn(chip, "hidden md:inline-flex text-foreground hover:bg-raised")}
+                      className={cn(chip, "text-foreground hover:bg-raised")}
                       onClick={() => setShowFilters((v) => !v)}
                     >
                       Conta, campanha e datas <ChevronDown className={cn("h-3 w-3 transition-transform", showFilters && "rotate-180")} />
@@ -1403,12 +1442,12 @@ const IndexInner = () => {
                         <Check className="h-3 w-3" /> Dados sincronizados
                       </span>
                     )}
-                    <button type="button" className={cn(chip, "ml-auto hover:bg-raised")} onClick={() => setShowDebug((v) => !v)}>
+                    <button type="button" className={cn(chip, "md:ml-auto hover:bg-raised")} onClick={() => setShowDebug((v) => !v)}>
                       {showDebug ? "Ocultar debug" : "Debug"}
                     </button>
                   </div>
 
-                  <div className={cn(!showFilters && "md:hidden")}>
+                  <div className={cn(!showFilters && "hidden")}>
                     <FilterBar
                       filters={filters}
                       onChange={handleFilterChange}
@@ -1422,7 +1461,7 @@ const IndexInner = () => {
               );
             })()}
 
-            <SiteRevShareEditor sites={data.sites} defaultPct={defaultRevSharePct} onSaved={data.refresh} />
+            {showRevShare && <SiteRevShareEditor sites={data.sites} defaultPct={defaultRevSharePct} onSaved={data.refresh} />}
 
             {showDebug && (
               <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4 text-xs font-mono space-y-1">
@@ -1461,7 +1500,7 @@ const IndexInner = () => {
                 const tone = (v: number) => (v > 0 ? "pos" : v < 0 ? "neg" : "neutral") as "pos" | "neg" | "neutral";
                 const roiTagDiff = singleDay && day7.has ? totals.roi - day7.roi : null;
                 return (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                  <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 md:gap-4">
                     <KpiCard
                       hero
                       label="Receita"
@@ -1583,10 +1622,10 @@ const IndexInner = () => {
 
             <DinamicaChart days={dinamicaDays} />
             <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-              <div className="lg:col-span-2">
+              <div id="alertas" className="scroll-mt-20 lg:col-span-2 order-2 lg:order-1">
                 <AlertsPanel alerts={data.alerts} onAcknowledge={handleAcknowledge} />
               </div>
-              <MetaRoiCard roi={totals.roi} />
+              <div className="order-1 lg:order-2"><MetaRoiCard roi={totals.roi} /></div>
             </section>
 
             {/* Linha 3: rankings */}
@@ -1614,7 +1653,7 @@ const IndexInner = () => {
             </section>
 
             {/* Tabela de campanhas */}
-            <section aria-label="Campanhas" className="rounded-[22px] bg-card shadow-soft pt-5 overflow-hidden">
+            <section id="campanhas" aria-label="Campanhas" className="scroll-mt-20 rounded-[22px] bg-card shadow-soft pt-5 overflow-hidden">
               <div className="flex flex-wrap items-center gap-3 px-[22px] pb-3.5">
                 <h2 className="font-display text-xl font-bold">
                   Campanhas
@@ -1747,31 +1786,37 @@ const IndexInner = () => {
       </main>
 
       {/* Mobile Sticky Update Bar */}
-      <div className="fixed bottom-0 left-0 right-0 p-3 bg-card/90 backdrop-blur-md border-t border-border z-[60] md:hidden flex items-center justify-between gap-3 shadow-elegant-up">
-        <div className="flex flex-col min-w-0">
-          <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">Status</span>
-          <span className="text-xs font-medium truncate text-primary">
-            {allSites.processingCount > 0 ? (
-              <span className="flex items-center gap-1.5 animate-pulse">
-                <RefreshCw className="h-3 w-3 animate-spin" />
-                Sincronizando {allSites.processingCount} sites
-              </span>
-            ) : "Dados atualizados"}
-          </span>
-        </div>
-        <Button 
-          size="sm" 
-          className="gap-2 px-6 rounded-full shadow-glow-primary h-9" 
-          onClick={() => {
-            handleRefresh();
-            void allSites.syncAll(true, range);
-          }}
-          disabled={syncing || allSites.processingCount > 0}
-        >
-          <RefreshCw className={syncing || allSites.processingCount > 0 ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} />
-          {syncing || allSites.processingCount > 0 ? "Aguarde" : "Atualizar"}
-        </Button>
-      </div>
+      <nav aria-label="Navegação" className="fixed left-3 right-3 bottom-[max(14px,env(safe-area-inset-bottom))] z-[60] md:hidden grid grid-cols-4 gap-1 rounded-full bg-card p-1.5 h-[62px] shadow-lifted">
+        {([
+          { key: "inicio", label: "Início", icon: LayoutDashboard, on: activeTab === "dashboard" && !menuOpen, go: () => { setActiveTab("dashboard"); window.scrollTo({ top: 0, behavior: "smooth" }); } },
+          { key: "campanhas", label: "Campanhas", icon: BarChart3, on: false, go: () => goToSection("campanhas") },
+          { key: "alertas", label: "Alertas", icon: Bell, on: false, go: () => goToSection("alertas"), badge: data.alerts.filter((x) => !x.acknowledged).length },
+          { key: "ferramentas", label: "Ferramentas", icon: Menu, on: menuOpen || activeTab !== "dashboard", go: () => setMenuOpen(true) },
+        ] as Array<{ key: string; label: string; icon: typeof BarChart3; on: boolean; go: () => void; badge?: number }>).map((b) => {
+          const Icon = b.icon;
+          return (
+            <button
+              key={b.key}
+              type="button"
+              onClick={b.go}
+              aria-current={b.on ? "page" : undefined}
+              aria-label={b.label}
+              className={cn(
+                "relative flex items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition-colors",
+                b.on ? "bg-hero text-white" : "text-muted-foreground",
+              )}
+            >
+              <Icon className="h-[18px] w-[18px]" />
+              {b.on && <span>{b.label}</span>}
+              {!!b.badge && b.badge > 0 && (
+                <span className="absolute right-2 top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-1 text-[11px] font-bold text-white">
+                  {b.badge > 99 ? "99+" : b.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
       </div>
     </div>
   );

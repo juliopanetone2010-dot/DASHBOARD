@@ -1,5 +1,4 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { fmtCurrency, fmtUSD, fmtPercent, fmtNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type {
@@ -36,58 +35,64 @@ const calcRoi = (rev: number, sp: number) => (sp > 0 ? ((rev - sp) / sp) * 100 :
 
 function SegmentTable({ rows, withImpressions }: { rows: SegmentRow[]; withImpressions?: boolean }) {
   if (rows.length === 0) {
-    return <p className="text-sm text-muted-foreground text-center py-10">Sem dados para este segmento.</p>;
+    return <p className="px-[22px] py-6 text-sm text-muted-foreground">Sem dados para este segmento.</p>;
   }
+  const sorted = [...rows].sort((x, y) => (y.spend || y.revenue) - (x.spend || x.revenue));
+  const maxBase = Math.max(...sorted.map((r) => r.spend || r.revenue), 1);
+  const tag = (r: SegmentRow) => {
+    if (r.spend <= 0) return null;
+    const pos = r.roi >= 0;
+    return (
+      <span className={cn("inline-flex h-[22px] items-center whitespace-nowrap rounded-full px-2 text-xs font-semibold tabular-nums", pos ? "bg-success-soft text-success" : "bg-danger-soft text-danger")}>
+        {pos ? "↑ " : "↓ "}{fmtPercent(r.roi)}
+      </span>
+    );
+  };
+  const bar = (r: SegmentRow) => (
+    <span aria-hidden="true" className="block h-1.5 rounded-full bg-track">
+      <span className="block h-1.5 rounded-full bg-hero" style={{ width: `${Math.max(2, ((r.spend || r.revenue) / maxBase) * 100)}%` }} />
+    </span>
+  );
   return (
-    <div className="overflow-hidden border-t border-border">
-      <div className="overflow-x-auto">
-        <Table>
-          <TableHeader>
-            <TableRow className="bg-muted/50 hover:bg-muted/50">
-              <TableHead className="text-[10px] sm:text-xs">Segmento</TableHead>
-              <TableHead className="text-right text-[10px] sm:text-xs">Gasto</TableHead>
-              <TableHead className="text-right text-[10px] sm:text-xs">Receita</TableHead>
-              <TableHead className="text-right text-[10px] sm:text-xs">Lucro</TableHead>
-              <TableHead className="text-right text-[10px] sm:text-xs">ROI</TableHead>
-              {withImpressions && <TableHead className="text-right">Impressões</TableHead>}
-              {withImpressions && <TableHead className="text-right">eCPM</TableHead>}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((r) => {
-              const positive = r.profit >= 0;
-              return (
-                <TableRow key={r.key}>
-                  <TableCell className="font-medium text-[10px] sm:text-sm">{r.label}</TableCell>
-                  <TableCell className="text-right tabular-nums text-[10px] sm:text-sm">{fmtCurrency(r.spend)}</TableCell>
-                  <TableCell className="text-right tabular-nums text-[10px] sm:text-sm">{fmtUSD(r.revenue)}</TableCell>
-                  <TableCell className={cn("text-right font-semibold tabular-nums text-[10px] sm:text-sm", positive ? "text-success" : "text-danger")}>
-                    {fmtCurrency(r.profit)}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <span className={cn(
-                      "inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums",
-                      positive ? "bg-success-soft text-success" : "bg-danger-soft text-danger",
-                    )}>
-                      {fmtPercent(r.roi)}
-                    </span>
-                  </TableCell>
-                  {withImpressions && (
-                    <TableCell className="text-right tabular-nums text-muted-foreground text-[10px] sm:text-xs">
-                      {fmtNumber(r.impressions ?? 0)}
-                    </TableCell>
-                  )}
-                  {withImpressions && (
-                    <TableCell className="text-right tabular-nums text-muted-foreground text-[10px] sm:text-xs">
-                      {(r.ecpm ?? 0).toFixed(2)}
-                    </TableCell>
-                  )}
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
+    <div className="max-h-[520px] overflow-y-auto px-[22px] pb-3">
+      {/* desktop: colunas */}
+      <div className="hidden md:grid grid-cols-[minmax(0,1fr)_130px_130px_130px_110px] gap-x-4 border-b border-border px-1 pb-2 text-xs font-semibold uppercase tracking-[.06em] text-muted-foreground">
+        <span>Segmento</span><span className="text-right">Gasto</span><span className="text-right">Receita</span><span className="text-right">Lucro</span><span className="text-right">ROI</span>
       </div>
+      {sorted.map((r) => {
+        const positive = r.profit >= 0;
+        return (
+          <div key={r.key} className="border-b border-border px-1 py-2.5 last:border-b-0">
+            <div className="hidden md:grid grid-cols-[minmax(0,1fr)_130px_130px_130px_110px] items-center gap-x-4">
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <span className="truncate text-[13px] font-semibold" title={r.label}>
+                  {r.label}
+                  {withImpressions && (r.impressions ?? 0) > 0 && (
+                    <span className="font-normal text-muted-foreground"> · {fmtNumber(r.impressions ?? 0)} impr. · eCPM {(r.ecpm ?? 0).toFixed(2)}</span>
+                  )}
+                </span>
+                {bar(r)}
+              </div>
+              <span className="text-right font-display font-semibold tabular-nums">{fmtCurrency(r.spend)}</span>
+              <span className="text-right font-display font-semibold tabular-nums">{fmtUSD(r.revenue)}</span>
+              <span className={cn("text-right font-display font-bold tabular-nums", positive ? "text-success" : "text-danger")}>{fmtCurrency(r.profit)}</span>
+              <span className="text-right">{tag(r) ?? <span className="text-xs text-muted-foreground">—</span>}</span>
+            </div>
+            {/* celular: empilhado */}
+            <div className="flex flex-col gap-1.5 md:hidden">
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-[13px] font-semibold">{r.label}</span>
+                {tag(r)}
+              </div>
+              {bar(r)}
+              <div className="flex justify-between font-display text-xs tabular-nums text-muted-foreground">
+                <span>Gasto {fmtCurrency(r.spend)} · Receita {fmtUSD(r.revenue)}</span>
+                <span className={cn("font-bold", positive ? "text-success" : "text-danger")}>{fmtCurrency(r.profit)}</span>
+              </div>
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -37,62 +37,65 @@ export function MetaRoiCard({ roi }: { roi: number }) {
   const reached = roi >= goal;
   const stroke = roi < 0 ? "hsl(var(--danger))" : reached ? "hsl(var(--success))" : "hsl(var(--primary))";
   const gap = goal - roi;
+  const text =
+    roi < 0
+      ? "No prejuízo. Corte o que está pior e segure a verba."
+      : reached
+        ? "Meta batida. Dá para escalar o que está pagando."
+        : `Faltam ${gap.toFixed(1).replace(".", ",")} pontos para a meta. Corte o que está pior e segure a verba.`;
+
+  const controls = (
+    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <button type="button" aria-label="Baixar meta" onClick={() => change(-STEP)} className="flex h-8 w-8 items-center justify-center rounded-full bg-raised text-foreground md:h-7 md:w-7">
+        <Minus className="h-3.5 w-3.5" />
+      </button>
+      <span className="hidden md:inline">meta</span>
+      <b className="min-w-[38px] text-center font-display text-[13px] text-foreground tabular-nums">+{goal}%</b>
+      <button type="button" aria-label="Subir meta" onClick={() => change(STEP)} className="flex h-8 w-8 items-center justify-center rounded-full bg-raised text-foreground md:h-7 md:w-7">
+        <Plus className="h-3.5 w-3.5" />
+      </button>
+    </span>
+  );
 
   return (
-    <div className="rounded-[22px] bg-card shadow-soft px-[22px] py-5 flex flex-col gap-4 h-full">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="font-display text-xl font-bold tracking-tight">Meta de ROI</h2>
-        <div className="inline-flex items-center gap-1 rounded-full bg-secondary p-1 text-xs">
-          <button
-            type="button"
-            aria-label="Diminuir meta"
-            onClick={() => change(-STEP)}
-            className="h-7 w-7 rounded-full flex items-center justify-center hover:bg-card"
-          >
-            <Minus className="h-3.5 w-3.5" />
-          </button>
-          <span className="px-1 font-semibold tabular-nums">meta +{goal}%</span>
-          <button
-            type="button"
-            aria-label="Aumentar meta"
-            onClick={() => change(STEP)}
-            className="h-7 w-7 rounded-full flex items-center justify-center hover:bg-card"
-          >
-            <Plus className="h-3.5 w-3.5" />
-          </button>
+    <section
+      aria-label="Meta de ROI"
+      className="flex h-full items-center gap-3.5 rounded-[20px] bg-card p-4 shadow-soft md:flex-col md:gap-3 md:rounded-[22px] md:px-[22px] md:py-5"
+    >
+      <div className="hidden w-full items-center justify-between md:flex">
+        <h2 className="font-display text-xl font-bold">Meta de ROI</h2>
+        {controls}
+      </div>
+
+      <div className="relative h-[104px] w-[104px] shrink-0 md:h-[150px] md:w-[150px]">
+        <svg viewBox="0 0 132 132" className="h-full w-full -rotate-90" aria-hidden="true">
+          <circle cx="66" cy="66" r={R} fill="none" strokeWidth="14" stroke="hsl(var(--track))" />
+          <circle
+            cx="66"
+            cy="66"
+            r={R}
+            fill="none"
+            strokeWidth="14"
+            strokeLinecap="round"
+            stroke={stroke}
+            strokeDasharray={`${(C * progress).toFixed(1)} ${C.toFixed(1)}`}
+          />
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center leading-tight">
+          <span className={cn("font-display text-lg font-bold tabular-nums md:text-2xl", roi < 0 ? "text-danger" : reached ? "text-success" : "text-foreground")}>
+            {fmtPercent(roi)}
+          </span>
+          <span className="hidden text-xs text-muted-foreground md:block">ROI do período</span>
         </div>
       </div>
 
-      <div className="flex-1 flex flex-col items-center justify-center gap-3">
-        <div className="relative h-[150px] w-[150px]">
-          <svg viewBox="0 0 140 140" className="h-full w-full -rotate-90" aria-hidden="true">
-            <circle cx="70" cy="70" r={R} fill="none" strokeWidth="14" stroke="hsl(var(--secondary))" />
-            <circle
-              cx="70"
-              cy="70"
-              r={R}
-              fill="none"
-              strokeWidth="14"
-              strokeLinecap="round"
-              stroke={stroke}
-              strokeDasharray={`${(C * progress).toFixed(1)} ${C.toFixed(1)}`}
-            />
-          </svg>
-          <div className="absolute inset-0 flex flex-col items-center justify-center leading-tight">
-            <span className={cn("font-display text-2xl font-bold tabular-nums", roi < 0 ? "text-danger" : reached ? "text-success" : "text-foreground")}>
-              {fmtPercent(roi)}
-            </span>
-            <span className="text-xs text-muted-foreground">ROI do período</span>
-          </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5 md:flex-none md:items-center">
+        <div className="flex items-center justify-between gap-2 md:hidden">
+          <h2 className="font-display text-[17px] font-bold">Meta de ROI</h2>
+          {controls}
         </div>
-        <p className="text-center text-sm text-muted-foreground max-w-[240px]">
-          {roi < 0
-            ? "No prejuízo. Corte o que está pior e segure a verba."
-            : reached
-              ? "Meta batida. Dá para escalar o que está pagando."
-              : `Faltam ${gap.toFixed(1).replace(".", ",")} pontos para a meta. Corte o que está pior e segure a verba.`}
-        </p>
+        <p className="text-xs text-muted-foreground md:max-w-[34ch] md:text-center md:text-[13px]">{text}</p>
       </div>
-    </div>
+    </section>
   );
 }

@@ -80,7 +80,7 @@ export function DinamicaChart({ days }: { days: DinamicaDay[] }) {
   };
 
   return (
-    <section aria-label="Dinâmica" className="rounded-[22px] bg-card px-[22px] pb-4 pt-5 shadow-soft">
+    <section aria-label="Dinâmica" className="rounded-[20px] bg-card px-3.5 pb-3.5 pt-4 shadow-soft md:rounded-[22px] md:px-[22px] md:pb-4 md:pt-5">
       <div className="flex flex-wrap items-start gap-x-5 gap-y-3">
         <div className="mr-auto">
           <h2 className="font-display text-xl font-bold">Dinâmica</h2>
@@ -118,11 +118,11 @@ export function DinamicaChart({ days }: { days: DinamicaDay[] }) {
         <div className="flex h-[300px] items-center justify-center text-sm text-muted-foreground">Sem dados no período.</div>
       ) : (
         <>
-          <div className="relative ml-[58px] mt-[18px] h-[260px] sm:h-[300px]">
+          <div className="relative mt-3.5 h-[170px] md:ml-[58px] md:mt-[18px] md:h-[300px]">
             {ticks.map((t) => (
               <span
                 key={t}
-                className="absolute -left-[58px] w-[50px] -translate-y-1/2 whitespace-nowrap text-right font-display text-xs tabular-nums text-muted-foreground"
+                className="absolute -left-[58px] hidden w-[50px] -translate-y-1/2 whitespace-nowrap md:block text-right font-display text-xs tabular-nums text-muted-foreground"
                 style={{ top: `${pct(t)}%` }}
               >
                 {fmtShort(metric, t)}
@@ -130,7 +130,7 @@ export function DinamicaChart({ days }: { days: DinamicaDay[] }) {
             ))}
             <div
               className="absolute inset-0 grid"
-              style={{ gridTemplateColumns: `repeat(${rows.length}, minmax(0, 1fr))`, gap: many ? 4 : 12 }}
+              style={{ gridTemplateColumns: `repeat(${rows.length}, minmax(0, 1fr))`, gap: many ? 3 : 8 }}
             >
               {rows.map((r) => {
                 const on = r.date === activeDate;
@@ -166,7 +166,7 @@ export function DinamicaChart({ days }: { days: DinamicaDay[] }) {
             {active && (
               <div
                 role="status"
-                className="pointer-events-none absolute top-1.5 z-10 flex w-[200px] flex-col gap-[5px] rounded-2xl border border-border bg-card px-3.5 py-3 text-xs shadow-lifted"
+                className="pointer-events-none absolute top-1.5 z-10 hidden w-[200px] md:flex flex-col gap-[5px] rounded-2xl border border-border bg-card px-3.5 py-3 text-xs shadow-lifted"
                 style={balloonLeft ? { left: `calc(${((activeIdx + 1) / rows.length) * 100}% + 8px)` } : { right: `calc(${((rows.length - activeIdx) / rows.length) * 100}% + 8px)` }}
               >
                 <b className="text-[13px]">
@@ -196,8 +196,8 @@ export function DinamicaChart({ days }: { days: DinamicaDay[] }) {
             )}
           </div>
           <div
-            className="ml-[58px] mt-2 grid"
-            style={{ gridTemplateColumns: `repeat(${rows.length}, minmax(0, 1fr))`, gap: many ? 4 : 12 }}
+            className="mt-1.5 grid md:ml-[58px] md:mt-2"
+            style={{ gridTemplateColumns: `repeat(${rows.length}, minmax(0, 1fr))`, gap: many ? 3 : 8 }}
           >
             {rows.map((r, i) => {
               const on = r.date === activeDate;
@@ -214,6 +214,19 @@ export function DinamicaChart({ days }: { days: DinamicaDay[] }) {
               );
             })}
           </div>
+          {active && (
+            <div role="status" className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1 rounded-[14px] bg-raised p-3 text-xs md:hidden">
+              <b className="col-span-2 text-[13px]">{wd(active.date)}, {br(active.date)}</b>
+              <span className="flex justify-between"><span className="text-muted-foreground">Receita</span><b className="font-display tabular-nums">{fmtCurrency(active.revenue)}</b></span>
+              <span className="flex justify-between"><span className="text-muted-foreground">Gasto</span><b className="font-display tabular-nums">{fmtCurrency(active.spend)}</b></span>
+              <span className="flex justify-between"><span className="text-muted-foreground">Lucro</span><b className={cn("font-display tabular-nums", active.profit >= 0 ? "text-success" : "text-danger")}>{fmtCurrency(active.profit)}</b></span>
+              <span className="text-right">
+                <span className={cn("inline-flex h-[22px] items-center rounded-full px-2 font-semibold", active.roi >= 0 ? "bg-success-soft text-success" : "bg-danger-soft text-danger")}>
+                  {active.roi >= 0 ? "↑" : "↓"} ROI {fmtPercent(active.roi)}
+                </span>
+              </span>
+            </div>
+          )}
         </>
       )}
     </section>
