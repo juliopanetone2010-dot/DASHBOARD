@@ -26,7 +26,7 @@ import { RulesPanel } from "@/components/dashboard/RulesPanel";
 import { IntegrationsPanel } from "@/components/dashboard/IntegrationsPanel";
 import { FilterBar, presetFromRange, DATE_PRESETS, type DashboardFilters, type DatePresetKey } from "@/components/dashboard/FilterBar";
 import { TopBar, ZorviaMark, SitePicker, PeriodPills } from "@/components/dashboard/TopBar";
-import { LastHourStrip } from "@/components/dashboard/LastHourStrip";
+import { LastHourStrip, PendingCard } from "@/components/dashboard/LastHourStrip";
 import { KpiCard, MiniStrip, ResultHero } from "@/components/dashboard/KpiCard";
 import { GlobalSiteSelector } from "@/components/dashboard/GlobalSiteSelector";
 import { FilterProvider, useDashboardFilters } from "@/contexts/FilterContext";
@@ -1446,14 +1446,8 @@ const IndexInner = () => {
                     </span>
                   </div>
 
-                  <LastHourStrip
-                    siteSelected={filters.siteId !== "all"}
-                    gam={{
-                      name: "Ad Manager (GAM)",
-                      data: gamLastHourQuery.data as any,
-                      loading: gamLastHourQuery.isLoading && filters.siteId !== "all",
-                      error: gamLastHourQuery.isError,
-                      pending: (() => {
+                  {(() => {
+                const gamPending = (() => {
                         // Quanto ainda falta entrar no GAM: média de impressões/hora de hoje × horas de atraso × eCPM líquido.
                         const g = gamLastHourQuery.data as any;
                         const last = g?.lastHour;
@@ -1467,10 +1461,30 @@ const IndexInner = () => {
                         const ecpmBrl = sm?.currency === "BRL" ? ecpm : ecpm * usdBrl;
                         const valueBRL = (impressions / 1000) * ecpmBrl * selectedNetFactor;
                         return { impressions, valueBRL, hours };
-                      })(),
-                    }}
-                    ads={{ name: "Google Ads", data: adsLastHourQuery.data as any, loading: adsLastHourQuery.isLoading && filters.siteId !== "all", error: adsLastHourQuery.isError }}
-                  />
+                })();
+                    const includesToday = range.to >= brtToday;
+                    const projection = gamPending && includesToday && totals.spend > 0
+                      ? { profit: totals.profit + gamPending.valueBRL, roi: ((totals.profit + gamPending.valueBRL) / totals.spend) * 100 }
+                      : null;
+                    const showPending = !!gamPending && gamPending.hours > 0 && gamPending.impressions > 0;
+                    return (
+                      <div className={cn("grid grid-cols-1 gap-3 lg:gap-5", showPending && "lg:grid-cols-3")}>
+                        <div className={cn("min-w-0", showPending && "lg:col-span-2")}>
+                        <LastHourStrip
+                          siteSelected={filters.siteId !== "all"}
+                          gam={{
+                            name: "Ad Manager (GAM)",
+                            data: gamLastHourQuery.data as any,
+                            loading: gamLastHourQuery.isLoading && filters.siteId !== "all",
+                            error: gamLastHourQuery.isError,
+                          }}
+                          ads={{ name: "Google Ads", data: adsLastHourQuery.data as any, loading: adsLastHourQuery.isLoading && filters.siteId !== "all", error: adsLastHourQuery.isError }}
+                        />
+                        </div>
+                        {showPending && <PendingCard pending={gamPending!} projection={projection} />}
+                      </div>
+                    );
+                  })()}
 
                   <div className={cn(!showFilters && "hidden")}>
                     <FilterBar

@@ -1,4 +1,4 @@
-import { Clock, RefreshCw } from "lucide-react";
+import { Clock, Hourglass, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export interface LastHourInfo {
@@ -72,13 +72,6 @@ function Row({ s }: { s: Source }) {
           )}
         </div>
       ) : null}
-      {s.pending && s.pending.hours > 0 && s.pending.impressions > 0 && (
-        <div className="mt-1 rounded-xl bg-warning-soft px-3 py-2 text-xs text-warning" title="Estimativa: média de impressões por hora de hoje × horas de atraso × eCPM líquido do site">
-          <b className="font-bold">Falta entrar ≈ {Math.round(s.pending.impressions).toLocaleString("pt-BR")} impr.</b>
-          {" "}≈ <b className="font-bold">{s.pending.valueBRL.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 })}</b>
-          {" "}({s.pending.hours} h de atraso)
-        </div>
-      )}
     </div>
   );
 }
@@ -86,7 +79,7 @@ function Row({ s }: { s: Source }) {
 /** "Última hora cheia" do GAM e do Google Ads: até que hora já tem dado, impressões e atraso. */
 export function LastHourStrip({ siteSelected, gam, ads }: { siteSelected: boolean; gam: Source; ads: Source }) {
   return (
-    <section aria-label="Última hora cheia" className="overflow-hidden rounded-[18px] border border-border bg-card md:rounded-[22px]">
+    <section aria-label="Última hora cheia" className="h-full overflow-hidden rounded-[18px] border border-border bg-card md:rounded-[22px]">
       <div className="flex items-center gap-2 border-b border-border px-4 py-2.5 md:px-5">
         <Clock className="h-4 w-4 text-muted-foreground" />
         <h2 className="text-[13px] font-bold">Última hora cheia</h2>
@@ -100,6 +93,49 @@ export function LastHourStrip({ siteSelected, gam, ads }: { siteSelected: boolea
       ) : (
         <p className="px-4 py-3 text-xs text-muted-foreground md:px-5">Escolha um site no topo para ver a última hora do GAM e do Google Ads.</p>
       )}
+    </section>
+  );
+}
+
+/** Cartão "Falta entrar no GAM": estimativa do que ainda vai entrar nas horas de atraso. */
+export function PendingCard({ pending, projection }: {
+  pending: PendingEstimate;
+  /** Lucro e ROI do período se o que falta entrar entrar (só quando o período inclui hoje). */
+  projection?: { profit: number; roi: number } | null;
+}) {
+  const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+  return (
+    <section
+      aria-label="Falta entrar no GAM"
+      title="Estimativa: média de impressões por hora de hoje × horas de atraso × eCPM líquido do site"
+      className="relative flex h-full flex-col gap-2 overflow-hidden rounded-[18px] bg-hero p-4 text-white md:rounded-[22px] md:p-5"
+    >
+      <svg aria-hidden="true" width="180" height="180" viewBox="0 0 180 180" className="pointer-events-none absolute -bottom-20 -right-16 opacity-20">
+        <circle cx="90" cy="90" r="62" fill="none" stroke="hsl(var(--lime))" strokeWidth="26" />
+      </svg>
+      <div className="relative flex items-center justify-between gap-2">
+        <span className="flex items-center gap-2 text-[13px] font-bold">
+          <Hourglass className="h-4 w-4 text-lime" /> Falta entrar no GAM
+        </span>
+        <span className="inline-flex h-6 items-center rounded-full bg-lime px-2.5 text-xs font-bold text-hero">
+          {pending.hours} h de atraso
+        </span>
+      </div>
+      <div className="relative">
+        <span className="block font-display text-[34px] font-bold leading-none tabular-nums md:text-[40px]">≈ {brl(pending.valueBRL)}</span>
+        <span className="mt-1 block text-[13px] text-white/85">
+          ≈ {Math.round(pending.impressions).toLocaleString("pt-BR")} impressões ainda vão entrar
+        </span>
+      </div>
+      {projection && (
+        <div className="relative mt-auto flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 border-t border-white/20 pt-2.5 text-xs text-white/85">
+          <span>Quando entrar, o período fica</span>
+          <span className="font-display text-[15px] font-bold tabular-nums text-lime">
+            {projection.profit >= 0 ? "+" : "−"}{brl(Math.abs(projection.profit))} · ROI {projection.roi >= 0 ? "+" : "−"}{Math.abs(projection.roi).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
+          </span>
+        </div>
+      )}
+      <span className="relative text-[11px] text-white/70">Estimativa pela média de hoje e pelo eCPM do site.</span>
     </section>
   );
 }
