@@ -6,7 +6,7 @@
    Contrastes medidos (WCAG): texto normal >= 4,5:1; borda de campo >= 3:1. */
 @layer base {
   :root {
-    --background: 105 18% 96%;
+    --background: 80 12% 95%;
     --foreground: 154 35% 9%;
 
     --card: 0 0% 100%;
@@ -15,7 +15,7 @@
     --popover: 0 0% 100%;
     --popover-foreground: 154 35% 9%;
 
-    --primary: 151 78% 27%;
+    --primary: 160 61% 15%;
     --primary-foreground: 0 0% 100%;
     --primary-glow: 147 72% 31%;
 
@@ -32,27 +32,33 @@
     --success-foreground: 0 0% 100%;
     --success-soft: 147 42% 91%;
 
-    --danger: 5 74% 45%;
+    --danger: 5 74% 40%;
     --danger-foreground: 0 0% 100%;
     --danger-soft: 9 77% 93%;
 
-    --warning: 36 71% 42%;
+    --warning: 36 78% 32%;
+    --warning-soft: 40 80% 92%;
     --warning-foreground: 0 0% 100%;
 
-    --destructive: 5 74% 45%;
+    --destructive: 5 74% 40%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 120 9% 87%;
+    --border: 90 8% 88%;
     --input: 142 5% 54%;
-    --ring: 151 78% 27%;
+    --ring: 160 61% 15%;
 
     --hero: 160 61% 15%;
     --raised: 100 18% 97%;
-    --track: 120 13% 92%;
+    --track: 120 13% 95%;
     --slate: 211 16% 45%;
-    --bar: 145 35% 43%;
-    --bar-sel: 154 78% 17%;
+    --bar: 150 5% 56%;
+    --pos-bar: 152 64% 34%;
+    --loss-surface: 10 100% 91%;
+    --loss-ink: 5 80% 31%;
+    --bar-sel: 160 61% 15%;
     --lime: 96 72% 67%;
+    /* verde do cartão de lucro: aguenta letra branca (4,5:1) */
+    --win: 134 59% 34%;
 
     --radius: 0.875rem;
 
@@ -99,6 +105,7 @@
     --danger-foreground: 153 29% 6%;
     --danger-soft: 7 43% 16%;
     --warning: 42 77% 60%;
+    --warning-soft: 40 40% 16%;
     --destructive: 6 63% 46%;
     --destructive-foreground: 0 0% 100%;
     --border: 154 28% 20%;
@@ -108,7 +115,10 @@
     --raised: 154 29% 13%;
     --track: 151 29% 12%;
     --slate: 209 12% 60%;
-    --bar: 146 42% 40%;
+    --bar: 150 6% 45%;
+    --pos-bar: 150 48% 48%;
+    --loss-surface: 6 55% 15%;
+    --loss-ink: 6 100% 73%;
     --bar-sel: 96 72% 67%;
     --lime: 96 72% 67%;
     --gradient-primary: linear-gradient(hsl(156 49% 17%), hsl(156 49% 17%));
@@ -140,5 +150,19 @@
   @media (max-width: 768px) {
     .overflow-auto, .overflow-x-auto { -webkit-overflow-scrolling: touch; }
     table { font-size: 12px; }
+  }
+}
+
+/* Acessibilidade: foco visível e respeito a "reduzir movimento" */
+@layer base {
+  :focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+  .bg-hero :focus-visible, .bg-lime :focus-visible, .bg-hero:focus-visible { outline-color: #ffffff; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
   }
 }

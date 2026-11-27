@@ -15,7 +15,7 @@ export default {
     extend: {
       fontFamily: {
         sans: ['"Plus Jakarta Sans"', "ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "Roboto", "sans-serif"],
-        display: ["Urbanist", '"Plus Jakarta Sans"', "ui-sans-serif", "system-ui", "sans-serif"],
+        display: ["Geist", "Plus Jakarta Sans", "ui-sans-serif", "system-ui", "sans-serif"],
       },
       colors: {
         hero: "hsl(var(--hero))",
@@ -25,6 +25,10 @@ export default {
         bar: "hsl(var(--bar))",
         "bar-sel": "hsl(var(--bar-sel))",
         lime: "hsl(var(--lime))",
+        win: "hsl(var(--win))",
+        "pos-bar": "hsl(var(--pos-bar))",
+        "loss-surface": "hsl(var(--loss-surface))",
+        "loss-ink": "hsl(var(--loss-ink))",
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",
@@ -71,6 +75,7 @@ export default {
         warning: {
           DEFAULT: "hsl(var(--warning))",
           foreground: "hsl(var(--warning-foreground))",
+          soft: "hsl(var(--warning-soft))",
         },
         sidebar: {
           DEFAULT: "hsl(var(--sidebar-background))",

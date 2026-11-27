@@ -48,16 +48,23 @@ function SegmentTable({ rows, withImpressions }: { rows: SegmentRow[]; withImpre
       </span>
     );
   };
+  // Barra = participação no gasto (ou na receita, quando não há gasto); cor = sinal do lucro
   const bar = (r: SegmentRow) => (
-    <span aria-hidden="true" className="block h-1.5 rounded-full bg-track">
-      <span className="block h-1.5 rounded-full bg-hero" style={{ width: `${Math.max(2, ((r.spend || r.revenue) / maxBase) * 100)}%` }} />
+    <span aria-hidden="true" className="block h-1 rounded-full bg-track">
+      <span
+        className={cn("block h-1 rounded-full", r.spend <= 0 ? "bg-hero" : r.profit >= 0 ? "bg-pos-bar" : "bg-danger")}
+        style={{ width: `${Math.max(2, ((r.spend || r.revenue) / maxBase) * 100)}%` }}
+      />
     </span>
   );
+  // Receita na mesma moeda do gasto (BRL) quando há gasto; placements (sem gasto) ficam em US$
+  const revenueTxt = (r: SegmentRow) => (r.spend > 0 ? fmtCurrency(r.profit + r.spend) : fmtUSD(r.revenue));
+  const money = (r: SegmentRow, v: number) => (r.spend > 0 ? fmtCurrency(v) : "—");
   return (
-    <div className="max-h-[520px] overflow-y-auto px-[22px] pb-3">
+    <div className="max-h-[520px] overflow-y-auto px-4 pb-3 md:px-[22px]">
       {/* desktop: colunas */}
       <div className="hidden md:grid grid-cols-[minmax(0,1fr)_130px_130px_130px_110px] gap-x-4 border-b border-border px-1 pb-2 text-xs font-semibold uppercase tracking-[.06em] text-muted-foreground">
-        <span>Segmento</span><span className="text-right">Gasto</span><span className="text-right">Receita</span><span className="text-right">Lucro</span><span className="text-right">ROI</span>
+        <span>Segmento <span className="normal-case tracking-normal font-medium">(barra = parte do gasto)</span></span><span className="text-right">Gasto</span><span className="text-right">Receita</span><span className="text-right">Lucro</span><span className="text-right">ROI</span>
       </div>
       {sorted.map((r) => {
         const positive = r.profit >= 0;
@@ -73,9 +80,9 @@ function SegmentTable({ rows, withImpressions }: { rows: SegmentRow[]; withImpre
                 </span>
                 {bar(r)}
               </div>
-              <span className="text-right font-display font-semibold tabular-nums">{fmtCurrency(r.spend)}</span>
-              <span className="text-right font-display font-semibold tabular-nums">{fmtUSD(r.revenue)}</span>
-              <span className={cn("text-right font-display font-bold tabular-nums", positive ? "text-success" : "text-danger")}>{fmtCurrency(r.profit)}</span>
+              <span className="text-right font-display font-semibold tabular-nums">{money(r, r.spend)}</span>
+              <span className="text-right font-display font-semibold tabular-nums">{revenueTxt(r)}</span>
+              <span className={cn("text-right font-display font-bold tabular-nums", r.spend <= 0 ? "text-muted-foreground" : positive ? "text-success" : "text-danger")}>{money(r, r.profit)}</span>
               <span className="text-right">{tag(r) ?? <span className="text-xs text-muted-foreground">—</span>}</span>
             </div>
             {/* celular: empilhado */}
@@ -86,8 +93,8 @@ function SegmentTable({ rows, withImpressions }: { rows: SegmentRow[]; withImpre
               </div>
               {bar(r)}
               <div className="flex justify-between font-display text-xs tabular-nums text-muted-foreground">
-                <span>Gasto {fmtCurrency(r.spend)} · Receita {fmtUSD(r.revenue)}</span>
-                <span className={cn("font-bold", positive ? "text-success" : "text-danger")}>{fmtCurrency(r.profit)}</span>
+                <span>Gasto {money(r, r.spend)} · Receita {revenueTxt(r)}</span>
+                <span className={cn("font-bold", r.spend <= 0 ? "text-muted-foreground" : positive ? "text-success" : "text-danger")}>{money(r, r.profit)}</span>
               </div>
             </div>
           </div>
@@ -167,17 +174,13 @@ export function SegmentTabs({
   }));
 
   return (
-    <Tabs defaultValue="overview">
-      <TabsList className="mx-[22px] max-w-[calc(100%-44px)]">
-        <TabsTrigger value="overview">Visão geral</TabsTrigger>
-        <TabsTrigger value="account">Por conta Ads</TabsTrigger>
+    <Tabs defaultValue="site">
+      <TabsList className="mx-4 max-w-[calc(100%-32px)] md:mx-[22px] md:max-w-[calc(100%-44px)]">
         <TabsTrigger value="site">Por site</TabsTrigger>
+        <TabsTrigger value="account">Por conta Ads</TabsTrigger>
         <TabsTrigger value="campaign">Por campanha</TabsTrigger>
         <TabsTrigger value="placement">Por placement</TabsTrigger>
       </TabsList>
-      <TabsContent value="overview" className="mt-4">
-        <SegmentTable rows={byAccount} />
-      </TabsContent>
       <TabsContent value="account" className="mt-4">
         <SegmentTable rows={byAccount} />
       </TabsContent>

@@ -28,8 +28,12 @@ const loadPersistedSite = (): string => {
 };
 
 export function FilterProvider({ children }: { children: ReactNode }) {
+  // Abre já com o período padrão (7 dias) preenchido: assim receita do GAM e gasto do Ads
+  // usam exatamente as mesmas datas e a pílula "7 dias" aparece marcada.
   const [filters, setFiltersRaw] = useState<DashboardFilters>(() => ({
     ...EMPTY_FILTERS,
+    fromDate: defaultRange.from,
+    toDate: defaultRange.to,
     siteId: loadPersistedSite(),
   }));
   const [version, setVersion] = useState(0);

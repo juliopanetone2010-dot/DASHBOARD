@@ -117,8 +117,8 @@ interface Props {
 export function TopBar({ summary, sites, siteId, onSite, activePreset, onPreset, onRefresh, busy, busyCount }: Props) {
   const current = sites.find((s) => s.id === siteId);
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-3">
-      <div className="mr-auto flex gap-5 pr-2">
+    <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-3">
+      <div className="mr-auto hidden gap-5 pr-2 min-[1800px]:flex">
         <div className="leading-tight">
           <div className="text-xs text-muted-foreground">Receita {summary.label}</div>
           <div className="font-display text-[15px] font-bold tabular-nums">{summary.revenue}</div>

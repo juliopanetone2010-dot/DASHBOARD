@@ -279,9 +279,16 @@ const makeFetchRange = (fromFilter?: string, toFilter?: string): { from: string;
   const to = new Date();
   const from = new Date();
   from.setDate(from.getDate() - FETCH_WINDOW_DAYS);
+  // Sempre traz pelo menos os últimos 31 dias: os cartões mostram Ontem / 7 dias / 30 dias
+  // e o gráfico "Dinâmica" mesmo quando o período escolhido é curto (ex.: Hoje). Os totais do
+  // período continuam corretos porque o Index filtra as métricas pela data escolhida.
+  const min31 = new Date();
+  min31.setDate(min31.getDate() - 31);
+  const floor = isoDate(min31);
+  const today = isoDate(to);
   return {
-    from: fromFilter || isoDate(from),
-    to: toFilter || isoDate(to),
+    from: fromFilter ? (fromFilter < floor ? fromFilter : floor) : isoDate(from),
+    to: toFilter ? (toFilter > today ? toFilter : today) : today,
   };
 };
 

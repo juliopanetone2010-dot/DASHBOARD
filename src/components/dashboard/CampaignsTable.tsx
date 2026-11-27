@@ -969,7 +969,7 @@ export function CampaignsTable({ campaigns, campaignGamMetrics, siteEcpmByAccoun
                       <TableRow key={a.id}>
                         <TableCell className="align-top">
                           <div className="font-semibold whitespace-normal break-words">{name}</div>
-                          <div className="font-mono text-[10px] text-muted-foreground">{a.campaign_id}</div>
+                          <div className="font-mono text-[11px] text-muted-foreground">{a.campaign_id}</div>
                         </TableCell>
                         <TableCell className="align-top text-muted-foreground whitespace-normal break-words">
                           {a.reason ?? "Pausa sugerida pela automação"}
@@ -1189,7 +1189,7 @@ export function CampaignsTable({ campaigns, campaignGamMetrics, siteEcpmByAccoun
                         </>
                       )}
                       {accountDown && (
-                        <Badge variant="destructive" className="text-[10px] gap-1">
+                        <Badge variant="destructive" className="text-[11px] gap-1">
                           <ShieldX className="h-3 w-3" /> Conta suspensa
                         </Badge>
                       )}
@@ -1205,7 +1205,7 @@ export function CampaignsTable({ campaigns, campaignGamMetrics, siteEcpmByAccoun
                                 <button
                                   type="button"
                                   className={cn(
-                                    "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold leading-none transition-opacity hover:opacity-80",
+                                    "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold leading-none transition-opacity hover:opacity-80",
                                     def.className,
                                   )}
                                   title={`${def.label} · marcado ${timeAgoPt(op!.operational_status_at)}${op!.operational_status_expires_at ? ` · expira ${timeAgoPt(op!.operational_status_expires_at).replace("há ", "em ").replace("em -", "há ")}` : ""}`}
@@ -1216,7 +1216,7 @@ export function CampaignsTable({ campaigns, campaignGamMetrics, siteEcpmByAccoun
                               ) : (
                                 <button
                                   type="button"
-                                  className="inline-flex h-5 items-center gap-1 rounded-full border border-dashed border-muted-foreground/40 px-1.5 text-[10px] text-muted-foreground opacity-0 transition-opacity hover:opacity-100 group-hover:opacity-100"
+                                  className="inline-flex h-5 items-center gap-1 rounded-full border border-dashed border-muted-foreground/40 px-1.5 text-[11px] text-muted-foreground opacity-0 transition-opacity hover:opacity-100 group-hover:opacity-100"
                                   title="Marcar status"
                                 >
                                   <Tag className="h-3 w-3" /> marcar
@@ -1240,7 +1240,7 @@ export function CampaignsTable({ campaigns, campaignGamMetrics, siteEcpmByAccoun
                               {def && (
                                 <>
                                   <DropdownMenuSeparator />
-                                  <DropdownMenuLabel className="text-[10px] text-muted-foreground">Expirar marcador em</DropdownMenuLabel>
+                                  <DropdownMenuLabel className="text-[11px] text-muted-foreground">Expirar marcador em</DropdownMenuLabel>
                                   {[1, 3, 7, 14].map((d) => (
                                     <DropdownMenuItem
                                       key={d}
@@ -1297,7 +1297,7 @@ export function CampaignsTable({ campaigns, campaignGamMetrics, siteEcpmByAccoun
                       case "startDate":
                         return (
                           <TableCell key={k} style={ws} className="text-xs tabular-nums text-muted-foreground">
-                            {firstSpend ? firstSpend.slice(5).replace("-", "/") : "—"}
+                            {firstSpend ? `${firstSpend.slice(8, 10)}/${firstSpend.slice(5, 7)}` : "—"}
                           </TableCell>
                         );
                       case "age":
@@ -1312,7 +1312,7 @@ export function CampaignsTable({ campaigns, campaignGamMetrics, siteEcpmByAccoun
                             {lastAction ? (
                               <div className="flex flex-col leading-tight">
                                 <span className="font-medium truncate" title={lastAction.label}>{lastAction.label}</span>
-                                <span className="text-[10px] text-muted-foreground tabular-nums">{lastAction.date.slice(0, 10)}</span>
+                                <span className="text-[11px] text-muted-foreground tabular-nums">{`${lastAction.date.slice(8, 10)}/${lastAction.date.slice(5, 7)}`}</span>
                               </div>
                             ) : <span className="text-muted-foreground">—</span>}
                           </TableCell>
@@ -1324,7 +1324,7 @@ export function CampaignsTable({ campaigns, campaignGamMetrics, siteEcpmByAccoun
                           <TableCell key={k} style={ws} className="text-right tabular-nums">
                             <div>{fmtUSD(c.revenue)}</div>
                             {c.revenue_brl != null && (
-                              <div className="text-[10px] text-muted-foreground">≈ {fmtCurrency(c.revenue_brl)}</div>
+                              <div className="text-[11px] text-muted-foreground">≈ {fmtCurrency(c.revenue_brl)}</div>
                             )}
                           </TableCell>
                         );
@@ -1418,11 +1418,11 @@ export function CampaignsTable({ campaigns, campaignGamMetrics, siteEcpmByAccoun
                                 <div className="cursor-help inline-block text-right">
                                   <div className="underline decoration-dotted decoration-muted-foreground/50">{fmtUSD(gamEcpm)}</div>
                                   {ecpmIsUrl ? (
-                                    <div className="text-[10px] text-warning">da URL/página</div>
+                                    <div className="text-[11px] text-warning">da URL/página</div>
                                   ) : ecpmIsGeral ? (
-                                    <div className="text-[10px] text-warning">geral do site</div>
+                                    <div className="text-[11px] text-warning">geral do site</div>
                                   ) : gamMetric && (
-                                    <div className="text-[10px] text-muted-foreground">GAM · {fmtNumber(gamMetric.impressions)} impr.</div>
+                                    <div className="text-[11px] text-muted-foreground">GAM · {fmtNumber(gamMetric.impressions)} impr.</div>
                                   )}
                                 </div>
                               </TooltipTrigger>
@@ -1467,12 +1467,12 @@ export function CampaignsTable({ campaigns, campaignGamMetrics, siteEcpmByAccoun
                                     {has ? `${pct.toFixed(2)}%` : "—"}
                                   </div>
                                   {has && mr!.totalRequests > 0 && (
-                                    <div className="text-[10px] text-muted-foreground">
+                                    <div className="text-[11px] text-muted-foreground">
                                       {fmtNumber(Math.round(mr!.totalRequests * pct / 100))} / {fmtNumber(mr!.totalRequests)}
                                     </div>
                                   )}
                                   {has && srcText && (
-                                    <div className={cn("text-[9px]", srcIsReal ? "text-success" : "text-warning")}>
+                                    <div className={cn("text-[11px]", srcIsReal ? "text-success" : "text-warning")}>
                                       {srcText}
                                     </div>
                                   )}
@@ -1502,7 +1502,7 @@ export function CampaignsTable({ campaigns, campaignGamMetrics, siteEcpmByAccoun
                                   <div className={cn("font-semibold underline decoration-dotted decoration-muted-foreground/40", color)}>
                                     {best.matchRate.toFixed(2)}%
                                   </div>
-                                  <div className="text-[10px] text-muted-foreground">{formatBrDate(best.date)}</div>
+                                  <div className="text-[11px] text-muted-foreground">{formatBrDate(best.date)}</div>
                                 </div>
                               </TooltipTrigger>
                               <TooltipContent side="left" className="text-xs font-mono whitespace-pre leading-relaxed">
@@ -1540,7 +1540,7 @@ export function CampaignsTable({ campaigns, campaignGamMetrics, siteEcpmByAccoun
                         return (
                           <TableCell key={k} style={ws} className="text-right tabular-nums text-muted-foreground">
                             <div>{fmtNumber(gamMetric?.impressions ?? c.impressions)}</div>
-                            {gamMetric && <div className="text-[10px] text-muted-foreground">GAM</div>}
+                            {gamMetric && <div className="text-[11px] text-muted-foreground">GAM</div>}
                           </TableCell>
                         );
                       case "clicks":
@@ -1724,7 +1724,7 @@ export function CampaignsTable({ campaigns, campaignGamMetrics, siteEcpmByAccoun
                                       type="button"
                                       onClick={() => setUrlGroupOpen({ url: finalUrl, items })}
                                       className={cn(
-                                        "inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold shrink-0 hover:opacity-80 transition",
+                                        "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold shrink-0 hover:opacity-80 transition",
                                         badgeClass,
                                       )}
                                       title="Ver campanhas com esta mesma URL"
@@ -1791,7 +1791,7 @@ export function CampaignsTable({ campaigns, campaignGamMetrics, siteEcpmByAccoun
                     {fmtPercent(it.roi)}
                   </TableCell>
                   <TableCell>
-                    <Badge variant="outline" className="text-[10px]">
+                    <Badge variant="outline" className="text-[11px]">
                       {it.status === "enabled" ? "Ativa" : it.status === "paused" ? "Pausada" : it.status}
                     </Badge>
                   </TableCell>
@@ -1847,7 +1847,7 @@ function InlineMoneyEdit({
 
   return (
     <div className="inline-flex items-center h-8 rounded-md border bg-background overflow-hidden">
-      <span className="px-1.5 text-[10px] font-medium text-muted-foreground border-r select-none">{label}</span>
+      <span className="px-1.5 text-[11px] font-medium text-muted-foreground border-r select-none">{label}</span>
       {editing ? (
         <Input
           autoFocus

@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   BarChart3, DollarSign, Plus, RefreshCw, TrendingDown,
-  TrendingUp, Wallet, Settings, Plug, LayoutDashboard, MapPin, Repeat, Globe, Bot, Sparkles, CalendarDays, Rocket, History, UserCog, Menu, Facebook, Check, ChevronDown, ArrowUpRight, Bell,
+  TrendingUp, Wallet, Settings, Plug, LayoutDashboard, MapPin, Repeat, Globe, Bot, Sparkles, CalendarDays, Rocket, History, UserCog, Menu, Facebook, Check, ChevronDown, ArrowUpRight, Bell, SlidersHorizontal, ListOrdered, LayoutGrid,
 } from "lucide-react";
 import { useCurrentRole } from "@/hooks/useCurrentRole";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -14,19 +15,18 @@ import { toast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDashboardData } from "@/hooks/useDashboardData";
 import { evaluate } from "@/engine/rules";
-import { fmtCurrency, fmtUSD, fmtPercent } from "@/lib/format";
+import { fmtCurrency, fmtUSD, fmtPercent, fmtBRLShort } from "@/lib/format";
 import { DashboardErrorBoundary } from "@/components/dashboard/DashboardErrorBoundary";
 import { MetricCard } from "@/components/dashboard/MetricCard";
 import { AlertsPanel } from "@/components/dashboard/AlertsPanel";
 import { CampaignsRanking, PlacementsRanking } from "@/components/dashboard/Rankings";
 import { DinamicaChart } from "@/components/dashboard/DinamicaChart";
-import { MetaRoiCard } from "@/components/dashboard/MetaRoiCard";
 import { CampaignsTable } from "@/components/dashboard/CampaignsTable";
 import { RulesPanel } from "@/components/dashboard/RulesPanel";
 import { IntegrationsPanel } from "@/components/dashboard/IntegrationsPanel";
 import { FilterBar, presetFromRange, DATE_PRESETS, type DashboardFilters, type DatePresetKey } from "@/components/dashboard/FilterBar";
 import { TopBar, ZorviaMark, SitePicker, PeriodPills } from "@/components/dashboard/TopBar";
-import { KpiCard, MiniStrip } from "@/components/dashboard/KpiCard";
+import { KpiCard, MiniStrip, ResultHero } from "@/components/dashboard/KpiCard";
 import { GlobalSiteSelector } from "@/components/dashboard/GlobalSiteSelector";
 import { FilterProvider, useDashboardFilters } from "@/contexts/FilterContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -744,9 +744,8 @@ const IndexInner = () => {
       (filters.campaignId === "all" || filters.campaignId === cid) &&
       matchAccount(accountId) && matchSiteAccount(accountId, cid);
 
-    const inDateRange = (date: string) =>
-      (!filters.fromDate || date >= filters.fromDate) &&
-      (!filters.toDate || date <= filters.toDate);
+    // Mesmo intervalo efetivo das consultas do GAM (range do contexto), para receita e gasto baterem.
+    const inDateRange = (date: string) => date >= range.from && date <= range.to;
 
     const campaigns: Campaign[] = data.campaigns.filter((c) => matchCampaign(c.campaign_id, c.google_account_id));
 
@@ -785,7 +784,7 @@ const IndexInner = () => {
     });
 
     return { campaigns, metrics, metricsAllDates, placements };
-  }, [data.campaigns, data.metrics, data.placements, data.links, data.sites, data.campaignSite, filters, siteShareQuery.data]);
+  }, [data.campaigns, data.metrics, data.placements, data.links, data.sites, data.campaignSite, filters, range.from, range.to, siteShareQuery.data]);
 
   const engine = useMemo(() => {
     if (!data.rules) return null;
@@ -1065,7 +1064,7 @@ const IndexInner = () => {
   const TABS: Array<{ value: string; label: string; icon: typeof BarChart3 }> = [
     { value: "dashboard", label: "Dashboard", icon: LayoutDashboard },
     { value: "calendar", label: "Calendário", icon: CalendarDays },
-    { value: "facebook", label: "DASH FACEBOOK", icon: Facebook },
+    { value: "facebook", label: "Dash Facebook", icon: Facebook },
     { value: "integrations", label: "Integrações", icon: Plug },
     { value: "placements", label: "Placements", icon: MapPin },
     { value: "funnel", label: "Funil", icon: BarChart3 },
@@ -1094,26 +1093,35 @@ const IndexInner = () => {
               <p className="text-xs text-muted-foreground truncate">{data.isGuest ? "modo livre" : `logado: ${user?.email ?? "—"}`}</p>
             </div>
           </div>
-          <nav aria-label="Ferramentas" className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-0.5">
-            {TABS.map((t) => {
-              const Icon = t.icon;
-              const active = activeTab === t.value;
-              return (
-                <button
-                  key={t.value}
-                  type="button"
-                  onClick={() => setActiveTab(t.value)}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "w-full flex items-center gap-[11px] rounded-xl px-3 min-h-[40px] text-[13.5px] text-left transition-colors",
-                    active ? "bg-primary text-white font-semibold" : "text-foreground hover:bg-raised",
-                  )}
-                >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span className="truncate">{t.label}</span>
-                </button>
-              );
-            })}
+          <nav aria-label="Ferramentas" className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-4">
+            {[
+              { title: "Análise", items: ["dashboard", "calendar", "facebook", "placements", "funnel", "countries", "creatives"] },
+              { title: "Operação", items: ["automation", "scale-unlock", "rules", "retention"] },
+              { title: "Sistema", items: ["integrations", "migration", "history"] },
+            ].map((g) => (
+              <div key={g.title} className="flex flex-col gap-0.5">
+                <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-[.08em] text-muted-foreground">{g.title}</p>
+                {g.items.map((v) => TABS.find((t) => t.value === v)).filter(Boolean).map((t) => {
+                  const Icon = t!.icon;
+                  const active = activeTab === t!.value;
+                  return (
+                    <button
+                      key={t!.value}
+                      type="button"
+                      onClick={() => setActiveTab(t!.value)}
+                      aria-current={active ? "page" : undefined}
+                      className={cn(
+                        "w-full flex items-center gap-[11px] rounded-xl px-3 min-h-[38px] text-[13.5px] text-left transition-colors",
+                        active ? "bg-hero text-white font-semibold" : "text-foreground hover:bg-raised",
+                      )}
+                    >
+                      <Icon className={cn("h-4 w-4 shrink-0", active && "text-lime")} />
+                      <span className="truncate">{t!.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
           </nav>
           <div className="rounded-2xl bg-raised p-3.5 text-[13px] flex flex-col gap-2">
             <p className="text-xs font-semibold uppercase tracking-[.06em] text-muted-foreground">Fontes de dados</p>
@@ -1135,7 +1143,7 @@ const IndexInner = () => {
                     <span className="text-muted-foreground">{shortDate(gamFreshnessQuery.data?.date ?? null)}</span>
                   </p>
                   <p className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-[7px]"><span className="h-[7px] w-[7px] rounded-full bg-warning" />Dólar</span>
+                    <span className="flex items-center gap-[7px]"><span className={cn("h-[7px] w-[7px] rounded-full", !fxUpdatedAt || Date.now() - Date.parse(fxUpdatedAt) > 24 * 3600_000 ? "bg-warning" : "bg-success")} />Dólar</span>
                     <span className="font-display font-semibold tabular-nums">R$ {usdBrl.toFixed(4).replace(".", ",")}</span>
                   </p>
                   {busy && <p className="text-xs text-muted-foreground">Sincronizando {allSites.processingCount} site(s)…</p>}
@@ -1263,7 +1271,7 @@ const IndexInner = () => {
               <p className="text-xs text-muted-foreground truncate">
                 ZORVIA LTDA · {(() => {
                   const p = presetFromRange(filters.fromDate, filters.toDate);
-                  return p ? (DATE_PRESETS.find((x) => x.key === p)?.label ?? "Período") : "Período";
+                  return p ? (DATE_PRESETS.find((x) => x.key === p)?.label ?? "Período") : (!filters.fromDate && !filters.toDate ? "Todo o período" : "Período");
                 })()}
               </p>
             </div>
@@ -1320,7 +1328,7 @@ const IndexInner = () => {
       </header>
 
 
-      <main className="w-full max-w-[3440px] mx-auto px-2 sm:px-4 lg:px-6 py-2 md:py-5 space-y-4 md:space-y-6 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
+      <main className="w-full max-w-[1680px] mx-auto px-3.5 sm:px-4 lg:px-6 py-2 md:py-5 space-y-4 md:space-y-6 pb-[calc(env(safe-area-inset-bottom)+104px)] md:pb-8">
         {activeTab !== "dashboard" && (
           <h1 className="hidden md:block font-display text-[34px] font-bold tracking-tight leading-tight">{activeTabMeta.label}</h1>
         )}
@@ -1342,12 +1350,13 @@ const IndexInner = () => {
           <TabsContent value="dashboard" className="space-y-3.5 md:space-y-[18px] mt-1 md:mt-2">
             <DashboardErrorBoundary tabName="Dashboard">
             {(() => {
+              const now = Date.now();
+              const fmtHour = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
               const fmtFresh = (iso: string | null) => {
                 if (!iso) return "—";
                 const d = new Date(iso);
-                const sameDay = d.toDateString() === new Date().toDateString();
-                return sameDay
-                  ? `hoje ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`
+                return d.toDateString() === new Date().toDateString()
+                  ? `hoje ${fmtHour(iso)}`
                   : d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
               };
               const br = (d: string) => d.slice(0, 10).split("-").reverse().join("/");
@@ -1358,93 +1367,83 @@ const IndexInner = () => {
                   : `${filters.fromDate ? br(filters.fromDate) : "início"} a ${filters.toDate ? br(filters.toDate) : "hoje"}`;
               const adsAt = adsFreshnessQuery.data ?? null;
               const gamInfo = gamFreshnessQuery.data;
-              const chip = "inline-flex items-center gap-1.5 h-[30px] px-3 rounded-full bg-card text-xs font-medium text-muted-foreground shadow-soft";
+              const gamDate = gamInfo?.date ? String(gamInfo.date).slice(0, 10) : null;
+              // Frescor: âmbar quando atrasado (Ads > 60 min, GAM anterior a ontem, dólar > 24 h)
+              const adsLate = !adsAt || now - Date.parse(adsAt) > 60 * 60_000;
+              const gamLate = !gamDate || gamDate < brtDaysAgo(1);
+              const fxLate = !fxUpdatedAt || now - Date.parse(fxUpdatedAt) > 24 * 3600_000;
+              const busy = allSites.processingCount > 0;
+              const dot = (late: boolean) => (
+                <span aria-hidden="true" className={cn("h-2 w-2 shrink-0 rounded-full", late ? "bg-warning" : "bg-success")} />
+              );
+              const item = "inline-flex items-center gap-1.5 whitespace-nowrap";
+              const ctl = "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3.5 text-xs font-semibold hover:bg-raised";
               return (
                 <>
-                  <section aria-label="Lucro do período" className="md:hidden relative overflow-hidden rounded-[24px] bg-lime px-[18px] pt-[18px] pb-4 text-hero">
-                    <svg aria-hidden="true" width="220" height="220" viewBox="0 0 220 220" className="absolute -right-[60px] -bottom-[90px] opacity-35"><circle cx="110" cy="110" r="80" fill="none" stroke="#7FD653" strokeWidth="34" /></svg>
-                    <div className="relative flex items-start justify-between">
-                      <span className="text-[13px] font-semibold">Lucro · {periodText}</span>
-                      <span className="inline-flex h-[22px] items-center rounded-full bg-hero px-2 text-xs font-semibold text-lime">ROI {fmtPercent(totals.roi)}</span>
-                    </div>
-                    <div className={cn("relative mt-1.5 font-display text-[40px] font-bold leading-[1.1] tabular-nums", totals.profit < 0 && "text-danger")}>{fmtCurrency(totals.profit)}</div>
-                    <div className="relative mt-0.5 text-[13px] opacity-85">Receita {fmtCurrency(totals.profit + totals.spend)} · Gasto {fmtCurrency(totals.spend)}</div>
-                    <div className="relative mt-4 flex gap-2">
-                      <SitePicker sites={data.sites} siteId={filters.siteId} onSite={pickSite} align="start">
-                        <button type="button" className="h-11 flex-1 rounded-full bg-white text-[13.5px] font-semibold text-hero">Trocar site</button>
-                      </SitePicker>
-                      <button type="button" onClick={() => goToSection("campanhas")} className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-hero text-[13.5px] font-semibold text-white">
-                        Campanhas <ArrowUpRight className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </section>
                   <div className="md:hidden">
                     <PeriodPills scroll active={presetFromRange(filters.fromDate, filters.toDate)} onPick={pickPreset} />
                   </div>
 
-                  <div className="hidden md:block">
-                    <h2 className="font-display text-[34px] sm:text-[40px] font-bold tracking-tight leading-[1.1]">Visão geral</h2>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      Google Ads → Ad Manager · {selectedSite?.name ?? "Todos os sites"} · {periodText}
-                      {gamInfo?.date ? ` · dados até ${String(gamInfo.date).length >= 10 ? br(String(gamInfo.date)) : gamInfo.date}` : ""}
+                  <div className="hidden md:flex md:flex-wrap md:items-baseline md:gap-x-3">
+                    <h2 className="font-display text-[28px] font-bold tracking-tight leading-tight">Visão geral</h2>
+                    <p className="text-[13px] text-muted-foreground">
+                      {selectedSite?.name ?? "Todos os sites"} · {periodText}
                     </p>
                   </div>
 
-                  <div className="-mx-3.5 flex flex-nowrap items-center gap-1.5 overflow-x-auto px-3.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:mx-0 md:flex-wrap md:gap-2 md:px-0 [&>*]:shrink-0">
-                    <span className={chip}>GAM líquido (−{revSharePctLabel})</span>
-                    <span className={chip}>{isBrlSite ? "BRL nativo (GAM)" : "USD nativo (GAM)"}</span>
-                    <span className={chip}>
-                      {gamFreshnessQuery.isLoading ? "Ad Manager…" : (gamInfo?.label?.replace("Ad Manager salvo até:", "Ad Manager até").replace(/(\d{4})-(\d{2})-(\d{2})/, "$3/$2") ?? "Ad Manager —")}
+                  {/* Linha de status (frescor dos dados) + ajustes */}
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+                    <span className={cn(item, "md:hidden")} title={adsAt ? `Google Ads sincronizado em ${new Date(adsAt).toLocaleString("pt-BR")}` : "Sem registro de sincronização do Google Ads"}>
+                      {dot(adsLate)} Ads {adsAt ? fmtFresh(adsAt) : "—"}
                     </span>
-                    {adsAt && <span className={chip}>Google Ads atualizado {fmtFresh(adsAt)}</span>}
-                    <button
-                      type="button"
-                      aria-expanded={showRevShare}
-                      className={cn(chip, "text-foreground hover:bg-raised")}
-                      onClick={() => setShowRevShare((v) => !v)}
-                    >
-                      Revshare por site <ChevronDown className={cn("h-3 w-3 transition-transform", showRevShare && "rotate-180")} />
-                    </button>
-                    {filters.siteId !== "all" && gamLastHourQuery.data?.label && (
-                      <span className={chip} title="Direto do GAM, quebrado por hora">🕐 {gamLastHourQuery.data.label}</span>
-                    )}
-                    {filters.siteId !== "all" && adsLastHourQuery.data?.label && (
-                      <span className={chip} title="Direto do Google Ads, segments.hour">📊 {adsLastHourQuery.data.label}</span>
-                    )}
-                    {presetFromRange(filters.fromDate, filters.toDate) === "today" && (
-                      <span className={cn(chip, "bg-warning/15 text-foreground")}>Hoje: GAM pode atrasar</span>
-                    )}
-                    <button
-                      type="button"
-                      className={cn(chip, "text-foreground hover:bg-raised")}
-                      onClick={async () => {
-                        try { await supabase.functions.invoke("fx-sync"); } catch { /* segue com a taxa atual */ }
-                        fxQuery.refetch();
-                      }}
-                      title={fxSource ? `Fonte: ${fxSource}${fxUpdatedAt ? ` · ${fmtFresh(fxUpdatedAt)}` : ""}` : undefined}
-                    >
-                      Dólar R$ {usdBrl.toFixed(4).replace(".", ",")} <RefreshCw className="h-3 w-3" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-expanded={showFilters}
-                      className={cn(chip, "text-foreground hover:bg-raised")}
-                      onClick={() => setShowFilters((v) => !v)}
-                    >
-                      Conta, campanha e datas <ChevronDown className={cn("h-3 w-3 transition-transform", showFilters && "rotate-180")} />
-                    </button>
-                    {allSites.processingCount > 0 ? (
-                      <span className={cn(chip, "bg-warning/15 text-foreground")}>
+                    <span className={cn(item, "md:hidden")} title={gamInfo?.label ?? undefined}>
+                      {dot(gamLate)} GAM até {gamDate ? br(gamDate).slice(0, 5) : "—"}
+                      {filters.siteId !== "all" && gamLastHourQuery.data?.label ? ` · ${gamLastHourQuery.data.label}` : ""}
+                    </span>
+                    <span className={cn(item, "md:hidden")} title={fxSource ? `Fonte: ${fxSource}${fxUpdatedAt ? ` · ${fmtFresh(fxUpdatedAt)}` : ""}` : undefined}>
+                      {dot(fxLate)} US$ 1 = R$ {usdBrl.toFixed(4).replace(".", ",")}
+                    </span>
+                    <span className={cn(item, "hidden sm:inline-flex")}>GAM líquido −{revSharePctLabel} · {isBrlSite ? "BRL nativo" : "USD nativo"}</span>
+                    {busy && (
+                      <span className={cn(item, "font-semibold text-foreground")}>
                         <RefreshCw className="h-3 w-3 animate-spin" /> Sincronizando {allSites.processingCount} site(s)
                       </span>
-                    ) : (
-                      <span className={cn(chip, "bg-success-soft text-success")}>
-                        <Check className="h-3 w-3" /> Dados sincronizados
+                    )}
+                    {presetFromRange(filters.fromDate, filters.toDate) === "today" && gamLate && (
+                      <span className="inline-flex items-center rounded-full bg-warning-soft px-2.5 py-1 font-semibold text-warning">
+                        Receita de hoje incompleta: GAM atrasa algumas horas
                       </span>
                     )}
-                    <button type="button" className={cn(chip, "md:ml-auto hover:bg-raised")} onClick={() => setShowDebug((v) => !v)}>
-                      {showDebug ? "Ocultar debug" : "Debug"}
-                    </button>
+                    <span className="ml-auto flex items-center gap-1.5">
+                      <button type="button" aria-expanded={showFilters} className={ctl} onClick={() => setShowFilters((v) => !v)}>
+                        <SlidersHorizontal className="h-3.5 w-3.5" /> Filtros
+                      </button>
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <button type="button" className={ctl} aria-label="Ajustes do painel">
+                            <Settings className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Ajustes</span>
+                          </button>
+                        </PopoverTrigger>
+                        <PopoverContent align="end" className="w-64 rounded-2xl p-1.5">
+                          {[
+                            { label: showRevShare ? "Esconder revshare por site" : "Revshare por site", go: () => setShowRevShare((v) => !v) },
+                            {
+                              label: "Atualizar cotação do dólar",
+                              go: async () => {
+                                try { await supabase.functions.invoke("fx-sync"); } catch { /* segue com a taxa atual */ }
+                                fxQuery.refetch();
+                              },
+                            },
+                            { label: "Sincronizar todos os sites", go: () => void allSites.syncAll(true, range) },
+                            { label: showDebug ? "Esconder debug" : "Mostrar debug", go: () => setShowDebug((v) => !v) },
+                          ].map((o) => (
+                            <button key={o.label} type="button" onClick={o.go} className="flex min-h-10 w-full items-center rounded-xl px-3 text-left text-sm hover:bg-raised">
+                              {o.label}
+                            </button>
+                          ))}
+                        </PopoverContent>
+                      </Popover>
+                    </span>
                   </div>
 
                   <div className={cn(!showFilters && "hidden")}>
@@ -1482,11 +1481,11 @@ const IndexInner = () => {
               <SiteSyncBanner siteId={filters.siteId} siteName={selectedSite?.name} />
             )}
 
-            {/* Cartões do canvas: Receita (destaque), Gasto, Lucro, ROI — com Ontem / 7 dias / 30 dias */}
+            {/* Resultado (lucro + ROI) em destaque; Receita e Gasto brancos */}
             <section className="space-y-4">
               {(() => {
                 const preset = presetFromRange(filters.fromDate, filters.toDate);
-                const periodTag = preset ? (DATE_PRESETS.find((p) => p.key === preset)?.label ?? "Período").replace("Últimos ", "") : "Período";
+                const periodTag = preset ? (DATE_PRESETS.find((p) => p.key === preset)?.label ?? "Período") : "Todo o período";
                 const singleDay = preset === "today" || preset === "yesterday";
                 const revenueBrl = totals.profit + totals.spend;
                 const pctTag = (cur: number, base7: number) => {
@@ -1494,25 +1493,38 @@ const IndexInner = () => {
                   const avg = base7 / 7;
                   if (!avg) return null;
                   const d = ((cur - avg) / Math.abs(avg)) * 100;
-                  return { text: `${d >= 0 ? "↑" : "↓"} ${Math.abs(d).toFixed(0)}% vs média 7d`, tone: (d >= 0 ? "pos" : "neg") as "pos" | "neg" };
+                  return { text: `${d >= 0 ? "↑" : "↓"} ${Math.abs(d).toFixed(0)}% vs média 7d`, tone: "neutral" as const };
                 };
-                const money = (s: { has: boolean }, v: number) => (s.has ? fmtCurrency(v) : "—");
-                const tone = (v: number) => (v > 0 ? "pos" : v < 0 ? "neg" : "neutral") as "pos" | "neg" | "neutral";
-                const roiTagDiff = singleDay && day7.has ? totals.roi - day7.roi : null;
+                const money = (st: { has: boolean }, v: number) => (st.has ? fmtBRLShort(v) : "—");
+                const roiDiff = singleDay && day7.has ? totals.roi - day7.roi : null;
+                const hasData = totals.spend > 0 || revenueBrl > 0;
                 return (
-                  <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 md:gap-4">
-                    <KpiCard
-                      hero
-                      label="Receita"
-                      src={isBrlSite ? "Ad Manager · líquida" : `Ad Manager · líquida · ${fmtUSD(realGamRevenueNetDisplay > 0 ? realGamRevenueNetDisplay : attributedRevenueNetDisplay)}`}
+                  <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-5">
+                    <ResultHero
+                      className="col-span-2"
                       period={periodTag}
-                      value={fmtCurrency(revenueBrl)}
-                      tag={pctTag(revenueBrl, day7.revenue)}
+                      roi={totals.roi}
+                      profit={totals.profit}
+                      revenue={revenueBrl}
+                      spend={totals.spend}
+                      hasData={hasData}
+                      tag={roiDiff != null ? `${roiDiff >= 0 ? "▲" : "▼"} ${Math.abs(roiDiff).toFixed(1).replace(".", ",")} p.p. vs média 7d` : `ROAS ${totals.roas.toFixed(2).replace(".", ",")}x`}
                       title={
                         realGamRevenueNetDisplay > 0
                           ? `GAM líquido (bruto ${fmtRevenue(realGamRevenueGrossDisplay)} −${revSharePctLabel}) · atribuído ${fmtRevenue(attributedRevenueNetDisplay)} (${attributionPct.toFixed(0)}%) · push ${fmtRevenue(extraPushDisplay)} · outras ${fmtRevenue(extraOtherDisplay)}`
                           : "Sem receita do GAM no período (pode levar algumas horas)"
                       }
+                      lines={[
+                        { l: "Ontem", ...dayYesterday },
+                        { l: "7 dias", ...day7 },
+                        { l: "30 dias", ...day30 },
+                      ]}
+                    />
+                    <KpiCard
+                      label="Receita"
+                      src={isBrlSite ? "Ad Manager · líquida" : `Ad Manager · líquida · ${fmtUSD(realGamRevenueNetDisplay > 0 ? realGamRevenueNetDisplay : attributedRevenueNetDisplay)}`}
+                      value={fmtBRLShort(revenueBrl)}
+                      tag={pctTag(revenueBrl, day7.revenue)}
                       lines={[
                         { l: "Ontem", v: money(dayYesterday, dayYesterday.revenue) },
                         { l: "7 dias", v: money(day7, day7.revenue) },
@@ -1522,43 +1534,12 @@ const IndexInner = () => {
                     <KpiCard
                       label="Gasto"
                       src={`Google Ads · ${engine?.aggregates.length ?? 0} campanha(s)`}
-                      period={periodTag}
-                      value={fmtCurrency(totals.spend)}
-                      tag={pctTag(totals.spend, day7.spend) ? { ...pctTag(totals.spend, day7.spend)!, tone: "neutral" } : null}
+                      value={fmtBRLShort(totals.spend)}
+                      tag={pctTag(totals.spend, day7.spend)}
                       lines={[
                         { l: "Ontem", v: money(dayYesterday, dayYesterday.spend) },
                         { l: "7 dias", v: money(day7, day7.spend) },
                         { l: "30 dias", v: money(day30, day30.spend) },
-                      ]}
-                    />
-                    <KpiCard
-                      label="Lucro"
-                      src="receita − gasto"
-                      period={periodTag}
-                      value={fmtCurrency(totals.profit)}
-                      tone={tone(totals.profit)}
-                      tag={pctTag(totals.profit, day7.profit) ?? { text: profitPositive ? "▲ no lucro" : "▼ no prejuízo", tone: profitPositive ? "pos" : "neg" }}
-                      lines={[
-                        { l: "Ontem", v: money(dayYesterday, dayYesterday.profit), tone: dayYesterday.has ? tone(dayYesterday.profit) : undefined },
-                        { l: "7 dias", v: money(day7, day7.profit), tone: day7.has ? tone(day7.profit) : undefined },
-                        { l: "30 dias", v: money(day30, day30.profit), tone: day30.has ? tone(day30.profit) : undefined },
-                      ]}
-                    />
-                    <KpiCard
-                      label="ROI / ROAS"
-                      src={`ROAS ${totals.roas.toFixed(2)}x`}
-                      period={periodTag}
-                      value={fmtPercent(totals.roi)}
-                      tone={tone(totals.roi)}
-                      tag={
-                        roiTagDiff != null
-                          ? { text: `${roiTagDiff >= 0 ? "↑" : "↓"} ${Math.abs(roiTagDiff).toFixed(1).replace(".", ",")} p.p. vs 7d`, tone: roiTagDiff >= 0 ? "pos" : "neg" }
-                          : null
-                      }
-                      lines={[
-                        { l: "Ontem", v: dayYesterday.has ? fmtPercent(dayYesterday.roi) : "—", tone: dayYesterday.has ? tone(dayYesterday.roi) : undefined },
-                        { l: "7 dias", v: day7.has ? fmtPercent(day7.roi) : "—", tone: day7.has ? tone(day7.roi) : undefined },
-                        { l: "30 dias", v: day30.has ? fmtPercent(day30.roi) : "—", tone: day30.has ? tone(day30.roi) : undefined },
                       ]}
                     />
                   </div>
@@ -1566,8 +1547,8 @@ const IndexInner = () => {
               })()}
 
               {filters.siteId !== "all" && linkedAccountIdsForSelectedSite.length === 0 && (
-                <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/5 animate-pulse">
-                  <div className="flex items-center gap-3 text-amber-600 dark:text-amber-400">
+                <div className="p-4 rounded-2xl border border-warning/30 bg-warning-soft">
+                  <div className="flex items-center gap-3 text-warning">
                     <Plug className="h-5 w-5" />
                     <div className="space-y-1">
                       <p className="text-sm font-semibold">Configuração Pendente</p>
@@ -1587,74 +1568,40 @@ const IndexInner = () => {
               )}
             </section>
 
-            <MiniStrip
-              items={[
-                {
-                  label: "Viewability",
-                  src: "GAM",
-                  sub: siteMetricsQuery.data ? "Active View · viewable / measurable" : "sem dado no período",
-                  value: siteMetricsQuery.data ? `${siteMetricsQuery.data.viewability.toFixed(1)}%` : "—",
-                },
-                {
-                  label: "eCPM",
-                  src: "GAM",
-                  sub: siteMetricsQuery.data
-                    ? `${siteMetricsQuery.data.impressions.toLocaleString("pt-BR")} impressões`
-                    : "sem dado no período",
-                  value: siteMetricsQuery.data
-                    ? siteMetricsQuery.data.currency === "BRL"
+            {siteMetricsQuery.data && (
+              <MiniStrip
+                items={[
+                  {
+                    label: "Viewability",
+                    src: "GAM",
+                    sub: "Active View",
+                    value: `${siteMetricsQuery.data.viewability.toFixed(1).replace(".", ",")}%`,
+                  },
+                  {
+                    label: "eCPM",
+                    src: "GAM",
+                    sub: `${siteMetricsQuery.data.impressions.toLocaleString("pt-BR")} impressões`,
+                    value: siteMetricsQuery.data.currency === "BRL"
                       ? fmtCurrency(siteMetricsQuery.data.ecpmNative)
-                      : fmtUSD(siteMetricsQuery.data.ecpmNative)
-                    : "—",
-                },
-                {
-                  label: "Moeda base",
-                  sub: `USD → BRL ${usdBrl.toFixed(4).replace(".", ",")}`,
-                  value: filters.siteId === "all" ? "Misto" : "BRL",
-                },
-                {
-                  label: "Site",
-                  sub: selectedSite?.domain ?? `${data.sites.length} sites`,
-                  value: selectedSite?.name ?? "Todos",
-                },
-              ]}
-            />
+                      : fmtUSD(siteMetricsQuery.data.ecpmNative),
+                  },
+                ]}
+              />
+            )}
 
-            <DinamicaChart days={dinamicaDays} />
-            <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-              <div id="alertas" className="scroll-mt-20 lg:col-span-2 order-2 lg:order-1">
+            {/* Gráfico + Alertas lado a lado */}
+            <section className="grid grid-cols-1 gap-3 lg:grid-cols-12 lg:gap-5">
+              <div className="min-w-0 lg:col-span-8">
+                <DinamicaChart days={dinamicaDays} />
+              </div>
+              <div id="alertas" className="min-w-0 scroll-mt-20 lg:col-span-4">
                 <AlertsPanel alerts={data.alerts} onAcknowledge={handleAcknowledge} />
               </div>
-              <div className="order-1 lg:order-2"><MetaRoiCard roi={totals.roi} /></div>
-            </section>
-
-            {/* Linha 3: rankings */}
-            <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-              <CampaignsRanking campaigns={engine?.aggregates ?? []} variant="best" />
-              <CampaignsRanking campaigns={engine?.aggregates ?? []} variant="worst" />
-              <PlacementsRanking placements={engine?.placementAggregates ?? []} />
-            </section>
-
-            {/* Visão por segmento */}
-            <section aria-label="Análise por segmento" className="rounded-[22px] bg-card shadow-soft pt-5 overflow-hidden">
-              <h2 className="px-[22px] pb-3 font-display text-xl font-bold">
-                Análise por segmento
-              </h2>
-              <SegmentTabs
-                aggregates={engine?.aggregates ?? []}
-                placements={engine?.placementAggregates ?? []}
-                metrics={filtered.metrics}
-                rawPlacements={filtered.placements}
-                googleAccounts={data.googleAccounts}
-                sites={data.sites}
-                links={data.links}
-                campaignSite={data.campaignSite}
-              />
             </section>
 
             {/* Tabela de campanhas */}
-            <section id="campanhas" aria-label="Campanhas" className="scroll-mt-20 rounded-[22px] bg-card shadow-soft pt-5 overflow-hidden">
-              <div className="flex flex-wrap items-center gap-3 px-[22px] pb-3.5">
+            <section id="campanhas" aria-label="Campanhas" className="scroll-mt-20 rounded-[22px] border border-border bg-card pt-5 overflow-hidden">
+              <div className="flex flex-wrap items-center gap-3 px-5 pb-3.5 md:px-[22px]">
                 <h2 className="font-display text-xl font-bold">
                   Campanhas
                 </h2>
@@ -1679,6 +1626,30 @@ const IndexInner = () => {
                 dateRange={{ from: range.from, to: range.to }}
                 siteId={filters.siteId}
                 isIntraday={false}
+              />
+            </section>
+
+            {/* Cortar agora / Escalar / placements */}
+            <section className="grid grid-cols-1 gap-3 lg:grid-cols-3 lg:gap-5">
+              <CampaignsRanking campaigns={engine?.aggregates ?? []} variant="worst" />
+              <CampaignsRanking campaigns={engine?.aggregates ?? []} variant="best" />
+              <PlacementsRanking placements={engine?.placementAggregates ?? []} />
+            </section>
+
+            {/* Visão por segmento */}
+            <section aria-label="Análise por segmento" className="rounded-[22px] border border-border bg-card pt-5 overflow-hidden">
+              <h2 className="px-5 pb-3 font-display text-xl font-bold md:px-[22px]">
+                Análise por segmento
+              </h2>
+              <SegmentTabs
+                aggregates={engine?.aggregates ?? []}
+                placements={engine?.placementAggregates ?? []}
+                metrics={filtered.metrics}
+                rawPlacements={filtered.placements}
+                googleAccounts={data.googleAccounts}
+                sites={data.sites}
+                links={data.links}
+                campaignSite={data.campaignSite}
               />
             </section>
             </DashboardErrorBoundary>
@@ -1786,12 +1757,12 @@ const IndexInner = () => {
       </main>
 
       {/* Mobile Sticky Update Bar */}
-      <nav aria-label="Navegação" className="fixed left-3 right-3 bottom-[max(14px,env(safe-area-inset-bottom))] z-[60] md:hidden grid grid-cols-4 gap-1 rounded-full bg-card p-1.5 h-[62px] shadow-lifted">
+      <nav aria-label="Navegação" className="fixed left-3 right-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-[60] md:hidden grid grid-cols-4 gap-1 rounded-[22px] bg-hero p-1.5 h-[64px] shadow-lifted">
         {([
           { key: "inicio", label: "Início", icon: LayoutDashboard, on: activeTab === "dashboard" && !menuOpen, go: () => { setActiveTab("dashboard"); window.scrollTo({ top: 0, behavior: "smooth" }); } },
-          { key: "campanhas", label: "Campanhas", icon: BarChart3, on: false, go: () => goToSection("campanhas") },
+          { key: "campanhas", label: "Campanhas", icon: ListOrdered, on: false, go: () => goToSection("campanhas") },
           { key: "alertas", label: "Alertas", icon: Bell, on: false, go: () => goToSection("alertas"), badge: data.alerts.filter((x) => !x.acknowledged).length },
-          { key: "ferramentas", label: "Ferramentas", icon: Menu, on: menuOpen || activeTab !== "dashboard", go: () => setMenuOpen(true) },
+          { key: "ferramentas", label: "Mais", icon: LayoutGrid, on: menuOpen || activeTab !== "dashboard", go: () => setMenuOpen(true) },
         ] as Array<{ key: string; label: string; icon: typeof BarChart3; on: boolean; go: () => void; badge?: number }>).map((b) => {
           const Icon = b.icon;
           return (
@@ -1799,17 +1770,17 @@ const IndexInner = () => {
               key={b.key}
               type="button"
               onClick={b.go}
-              aria-current={b.on ? "page" : undefined}
-              aria-label={b.label}
+              aria-current={b.key === "inicio" && b.on ? "page" : undefined}
+              aria-label={b.badge ? `${b.label}, ${b.badge} abertos` : b.label}
               className={cn(
-                "relative flex items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition-colors",
-                b.on ? "bg-hero text-white" : "text-muted-foreground",
+                "relative flex flex-col items-center justify-center gap-0.5 rounded-[16px] text-xs font-semibold transition-colors",
+                b.on ? "bg-lime text-hero" : "text-white/75",
               )}
             >
-              <Icon className="h-[18px] w-[18px]" />
-              {b.on && <span>{b.label}</span>}
+              <Icon className="h-5 w-5" />
+              <span>{b.label}</span>
               {!!b.badge && b.badge > 0 && (
-                <span className="absolute right-2 top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-1 text-[11px] font-bold text-white">
+                <span className="absolute right-[18%] top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1 text-xs font-bold text-white">
                   {b.badge > 99 ? "99+" : b.badge}
                 </span>
               )}
