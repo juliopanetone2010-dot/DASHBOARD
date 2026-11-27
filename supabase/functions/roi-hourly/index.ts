@@ -178,8 +178,10 @@ async function runHourReport(networkCode: string, accessToken: string, date: str
       const hour = Number(dims[1]?.intValue ?? dims[1]?.stringValue ?? "");
       const m = r.metricValueGroups?.[0]?.primaryValues ?? [];
       const num = (v: any) => Number(v?.intValue ?? v?.doubleValue ?? 0);
-      // [0] = impressões AdX, [1] = receita AdX (dinheiro vem em micros)
-      if (Number.isFinite(hour)) out.push({ hour, impressions: num(m[0]), revenue: num(m[1]) / 1e6 });
+      // [0] = impressões AdX, [1] = receita AdX. Dinheiro: intValue vem em micros; doubleValue já na moeda da rede
+      // (mesma regra do gam-sync-revenue). Dividir doubleValue por 1e6 zerava a receita.
+      const money = (v: any) => (v?.intValue != null ? Number(v.intValue) / 1e6 : Number(v?.doubleValue ?? 0));
+      if (Number.isFinite(hour)) out.push({ hour, impressions: num(m[0]), revenue: money(m[1]) });
     }
     pageToken = rowsJson.nextPageToken;
   } while (pageToken);
