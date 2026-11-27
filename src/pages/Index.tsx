@@ -406,16 +406,18 @@ const IndexInner = () => {
     byCurrency: Record<string, number>;
     impressions: number;
     bySite: Map<string, { currency: string; revenue: number }>;
+    rows: Array<{ date: string; siteId: string; currency: string; revenue: number }>;
   }>({
     queryKey: ["site-real-revenue", filters.siteId, filters.googleAccountIds.join("|"), filters.campaignId, range.from, range.to],
     queryFn: async () => {
       const rows = await fetchAllRows<any>(() => {
         let q = supabase.from("site_metrics_daily")
-          .select("id, revenue_native, currency, impressions, site_id")
+          .select("id, date, revenue_native, currency, impressions, site_id")
           .gte("date", range.from).lte("date", range.to);
         if (filters.siteId !== "all") q = q.eq("site_id", filters.siteId);
         return q.order("date", { ascending: true }).order("id", { ascending: true });
       });
+      const outRows: Array<{ date: string; siteId: string; currency: string; revenue: number }> = [];
       const byCurrency: Record<string, number> = {};
       const bySite = new Map<string, { currency: string; revenue: number }>();
       let impressions = 0;
@@ -425,6 +427,7 @@ const IndexInner = () => {
         byCurrency[cur] = (byCurrency[cur] ?? 0) + rev;
         impressions += Number(r.impressions ?? 0);
         const sid = String(r.site_id ?? "");
+        outRows.push({ date: String(r.date).slice(0, 10), siteId: sid, currency: cur, revenue: rev });
         if (sid) {
           const acc = bySite.get(sid) ?? { currency: cur, revenue: 0 };
           acc.revenue += rev;
@@ -432,7 +435,7 @@ const IndexInner = () => {
           bySite.set(sid, acc);
         }
       }
-      return { byCurrency, impressions, bySite };
+      return { byCurrency, impressions, bySite, rows: outRows };
     },
     enabled: canUseRealGamTotals,
     staleTime: 30_000,
@@ -966,6 +969,36 @@ const IndexInner = () => {
 
   const baseTotals = engine?.totals ?? { spend: 0, revenue: 0, profit: 0, roi: 0, roas: 0 };
   const usdBrl = fxQuery.data?.rate ?? 5;
+  // Câmbio de CADA DIA: receita em USD de um dia passado converte com o fechamento daquele dia;
+  // hoje usa a cotação ao vivo. Assim o ROI de ontem não muda quando o dólar mexe hoje.
+  const fxDailyQuery = useQuery<Map<string, number>>({
+    queryKey: ["fx-usd-brl-daily"],
+    queryFn: async () => {
+      const r = await fetch("https://economia.awesomeapi.com.br/json/daily/USD-BRL/120");
+      const j = await r.json();
+      const m = new Map<string, number>();
+      for (const row of Array.isArray(j) ? j : []) {
+        const ts = Number(row?.timestamp);
+        const bid = Number(row?.bid);
+        if (!Number.isFinite(ts) || !Number.isFinite(bid) || bid <= 0) continue;
+        const d = new Date((ts - 3 * 3600) * 1000).toISOString().slice(0, 10);
+        if (!m.has(d)) m.set(d, bid); // a lista vem do mais novo pro mais velho: fica o último preço do dia
+      }
+      return m;
+    },
+    staleTime: 60 * 60_000,
+  });
+  const fxTodayIso = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+  const rateFor = (date?: string | null): number => {
+    if (!date || date >= fxTodayIso) return usdBrl;
+    const m = fxDailyQuery.data;
+    if (!m || m.size === 0) return usdBrl;
+    if (m.has(date)) return m.get(date)!;
+    // fim de semana/feriado: usa o último dia útil anterior
+    let best: string | null = null;
+    for (const d of m.keys()) if (d <= date && (!best || d > best)) best = d;
+    return best ? m.get(best)! : usdBrl;
+  };
   const fxUpdatedAt = fxQuery.data?.updatedAt ?? null;
   const fxSource = fxQuery.data?.source ?? null;
   const extraPushUsd = extraRevQuery.data?.push ?? 0;
@@ -986,6 +1019,10 @@ const IndexInner = () => {
 
   // Receita REAL bruta do GAM em BRL (independe do display). Inclui impressões SEM UTM.
   const realGamRevenueGrossBrl = (() => {
+    const rowsFx = siteRealRevenueQuery.data?.rows;
+    if (rowsFx && rowsFx.length > 0) {
+      return rowsFx.reduce((acc, r) => acc + (r.currency === "BRL" ? r.revenue : r.revenue * rateFor(r.date)), 0);
+    }
     const bySite = siteRealRevenueQuery.data?.bySite;
     if (bySite && bySite.size > 0) {
       let total = 0;
@@ -1003,6 +1040,13 @@ const IndexInner = () => {
   // Receita REAL líquida do GAM em BRL — revshare aplicado POR SITE (antes de somar),
   // já que cada site pode ter um % diferente configurado.
   const realGamRevenueNetBrl = (() => {
+    const rowsFx = siteRealRevenueQuery.data?.rows;
+    if (rowsFx && rowsFx.length > 0) {
+      return rowsFx.reduce((acc, r) => {
+        const grossBrl = r.currency === "BRL" ? r.revenue : r.revenue * rateFor(r.date);
+        return acc + grossBrl * netFactorFor(revSharePctBySite.get(r.siteId));
+      }, 0);
+    }
     const bySite = siteRealRevenueQuery.data?.bySite;
     if (bySite && bySite.size > 0) {
       let total = 0;
@@ -1015,6 +1059,13 @@ const IndexInner = () => {
     return realGamRevenueGrossBrl * netFactorFor(filters.siteId !== "all" ? revSharePctBySite.get(filters.siteId) : undefined);
   })();
   const hasRealGam = realGamRevenueGrossBrl > 0;
+  const periodFx = (() => {
+    const rowsFx = (siteRealRevenueQuery.data?.rows ?? []).filter((r) => r.currency !== "BRL" && r.revenue > 0);
+    const usd = rowsFx.reduce((a, r) => a + r.revenue, 0);
+    const brl = rowsFx.reduce((a, r) => a + r.revenue * rateFor(r.date), 0);
+    const onlyToday = range.from >= fxTodayIso;
+    return { avg: usd > 0 ? brl / usd : usdBrl, onlyToday };
+  })();
   // Se temos receita real do GAM, usamos ela como base do ROI/lucro após aplicar -6,5%.
   // Caso contrário, fallback para receita atribuída via UTM (Google) + push/outras.
   // 31/10/2026 Julio: Lucro/ROI/ROAS dos cards usam a receita LÍQUIDA TOTAL do GAM (a mesma do card de Receita:
@@ -1083,7 +1134,7 @@ const IndexInner = () => {
     const hasGam = canUseRealGamTotals && !!gam && gam.length > 0;
     if (hasGam) {
       for (const r of gam!) {
-        const grossBrl = r.currency === "BRL" ? r.revenue : r.revenue * usdBrl;
+        const grossBrl = r.currency === "BRL" ? r.revenue : r.revenue * rateFor(r.date);
         const d = get(r.date);
         d.revenue += grossBrl * netFactorFor(revSharePctBySite.get(r.siteId));
         d.grossBrl += grossBrl;
@@ -1095,7 +1146,7 @@ const IndexInner = () => {
     const out = new Map<string, { revenue: number; spend: number; clicks: number; impressions: number; grossBrl: number; viewable: number; measurable: number }>();
     for (const [d, v] of map) out.set(d, { revenue: hasGam ? v.revenue : v.attributed, spend: v.spend, clicks: v.clicks, impressions: v.impressions, grossBrl: v.grossBrl, viewable: v.viewable, measurable: v.measurable });
     return out;
-  }, [filtered.metricsAllDates, dailyGamQuery.data, canUseRealGamTotals, usdBrl, revSharePctBySite, filters.siteId]);
+  }, [filtered.metricsAllDates, dailyGamQuery.data, canUseRealGamTotals, usdBrl, fxDailyQuery.data, revSharePctBySite, filters.siteId]);
 
   const sumDays = (from: string, to: string) => {
     let revenue = 0, spend = 0;
@@ -1473,7 +1524,8 @@ const IndexInner = () => {
                       {dot(gamLate)} GAM até {gamDate ? br(gamDate).slice(0, 5) : "—"}
                     </span>
                     <span className={item} title={fxSource ? `Fonte: ${fxSource}${fxUpdatedAt ? ` · ${fmtFresh(fxUpdatedAt)}` : ""}` : undefined}>
-                      {dot(fxLate)} US$ 1 = R$ {usdBrl.toFixed(4).replace(".", ",")}
+                      {dot(fxLate)} US$ 1 = R$ {usdBrl.toFixed(4).replace(".", ",")} hoje
+                      {!periodFx.onlyToday && ` · câmbio de cada dia (média R$ ${periodFx.avg.toFixed(4).replace(".", ",")})`}
                     </span>
                     <span className={cn(item, "hidden sm:inline-flex")}>GAM líquido −{revSharePctLabel} · {isBrlSite ? "BRL nativo" : "USD nativo"}</span>
                     {busy && (
@@ -1525,7 +1577,7 @@ const IndexInner = () => {
                     const gamSum = summarizeGam(gamLastHourQuery.data as any, adsLastHourQuery.data as any, gamYesterdayQuery.data as any, adsYesterdayQuery.data as any);
                     const adsSum = summarizeAds(adsLastHourQuery.data as any);
                     const [roiT, roiY, roiW] = roiHourlyQuery.data ?? [];
-                    const toBrl = (r: any, v: number) => (String(r?.currency ?? "USD").toUpperCase() === "BRL" ? v : v * usdBrl);
+                    const toBrl = (r: any, v: number) => (String(r?.currency ?? "USD").toUpperCase() === "BRL" ? v : v * rateFor(r?.date));
 
                     // Falta entrar no GAM: tráfego do Ads das horas atrasadas (e da hora atual) × receita por tráfego típica de hoje
                     const gamPending = (() => {
