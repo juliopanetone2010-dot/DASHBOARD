@@ -1244,21 +1244,37 @@ const IndexInner = () => {
 
     // Falta entrar no GAM: tráfego do Ads das horas atrasadas (e da hora atual) × receita por tráfego típica de hoje
     const gamPending = (() => {
-      if (gamSum.delay == null || gamSum.delay <= 0 || !roiT?.ok) return null;
+      // O que falta entrar no GAM, hora a hora (só horas fechadas e atrasadas):
+      //   impressões esperadas = tráfego do Ads da hora × (impressões AdX ÷ tráfego) das últimas 3 horas fechadas
+      //   falta = esperadas − já entradas;  valor = falta × receita por impressão das últimas 3 horas fechadas
+      // (madrugada fica fora da régua: a receita por impressão dela é bem menor e subestimava ~27%)
+      if (gamSum.delay == null || gamSum.delay <= 0 || !roiT?.ok || gamSum.lastFull == null) return null;
       const traffic = adsTraffic(adsLastHourQuery.data as any);
-      const rev = (r: any, h: number) => Number(r?.revenueByHour?.[h] ?? 0);
-      let rSum = 0, tSum = 0;
-      for (let h = 0; h <= (gamSum.lastFull ?? -1); h++) { const t = traffic.get(h) ?? 0; if (t > 0) { tSum += t; rSum += rev(roiT, h); } }
-      if (tSum <= 0 || rSum <= 0) return null;
-      const perTraffic = rSum / tSum;
-      const hoursToFill = [...gamSum.lateHours]; // só horas fechadas: a hora em andamento ainda não tem receita
+      const rev = (h: number) => Number(roiT?.revenueByHour?.[h] ?? 0);
+      const adx = (h: number) => Number(roiT?.imprByHour?.[h] ?? 0);
+      const hasAdx = !!roiT?.imprByHour && Object.keys(roiT.imprByHour).length > 0;
+      const ref: number[] = [];
+      for (let h = gamSum.lastFull; h >= 0 && ref.length < 3; h--) if ((traffic.get(h) ?? 0) > 0 && (hasAdx ? adx(h) > 0 : rev(h) > 0)) ref.push(h);
+      if (ref.length === 0) return null;
+      const tRef = ref.reduce((a2, h) => a2 + (traffic.get(h) ?? 0), 0);
+      const rRef = ref.reduce((a2, h) => a2 + rev(h), 0);
       let missingNative = 0, missingImpr = 0;
-      const gamToday = new Map<number, number>(((gamLastHourQuery.data as any)?.hours ?? []).map((x: any) => [Number(x.hour), Number(x.impressions) || 0]));
-      for (const h of hoursToFill) {
-        const t = traffic.get(h) ?? 0;
-        missingNative += Math.max(0, t * perTraffic - rev(roiT, h));
-        if (gamSum.typicalRatio) missingImpr += Math.max(0, t * gamSum.typicalRatio - (gamToday.get(h) ?? 0));
+      if (hasAdx) {
+        const iRef = ref.reduce((a2, h) => a2 + adx(h), 0);
+        if (tRef <= 0 || iRef <= 0) return null;
+        const imprPerTraffic = iRef / tRef;
+        const revPerImpr = rRef / iRef;
+        for (const h of gamSum.lateHours) {
+          const missing = Math.max(0, (traffic.get(h) ?? 0) * imprPerTraffic - adx(h));
+          missingImpr += missing;
+          missingNative += missing * revPerImpr;
+        }
+      } else {
+        // função antiga sem impressões por hora: receita por tráfego das mesmas 3 horas
+        const perTraffic = tRef > 0 ? rRef / tRef : 0;
+        for (const h of gamSum.lateHours) missingNative += Math.max(0, (traffic.get(h) ?? 0) * perTraffic - rev(h));
       }
+      // revshare (0,935) aplicado uma única vez, aqui
       const valueBRL = toBrl(roiT, missingNative) * selectedNetFactor;
       return valueBRL > 0 ? { impressions: missingImpr, valueBRL, hours: gamSum.delay } : null;
     })();
@@ -1694,7 +1710,7 @@ const IndexInner = () => {
                           <PendingCard
                             pending={gamPending!}
                             projection={projection}
-                            basis="Estimativa: tráfego do Google Ads das horas atrasadas × receita por clique de hoje (líquida)."
+                            basis="Estimativa: cliques do Google Ads das horas atrasadas × impressões e receita por impressão das últimas 3 horas fechadas (líquida)."
                             projectionLabel={`Até ${String(brtHour()).padStart(2, "0")}h (horas fechadas), quando entrar`}
                           />
                         )}
