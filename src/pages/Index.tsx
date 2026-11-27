@@ -1328,7 +1328,7 @@ const IndexInner = () => {
       </header>
 
 
-      <main className="w-full max-w-[1680px] mx-auto px-3.5 sm:px-4 lg:px-6 py-2 md:py-5 space-y-4 md:space-y-6 pb-[calc(env(safe-area-inset-bottom)+104px)] md:pb-8">
+      <main className="w-full max-w-[3440px] mx-auto px-3.5 sm:px-4 lg:px-6 py-2 md:py-5 space-y-4 md:space-y-6 pb-[calc(env(safe-area-inset-bottom)+104px)] md:pb-8">
         {activeTab !== "dashboard" && (
           <h1 className="hidden md:block font-display text-[34px] font-bold tracking-tight leading-tight">{activeTabMeta.label}</h1>
         )}
