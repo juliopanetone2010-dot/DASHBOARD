@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useMemo, useState } from "react";
 import { TopScrollbar } from "./TopScrollbar";
 import { Pause, Play, TrendingUp, ChevronDown, ChevronUp, ChevronsUpDown, ChevronsLeft, ChevronsRight, Loader2, ShieldX, ExternalLink, Copy, RotateCcw, Columns3, AlertTriangle, CheckCircle2, XCircle, ArrowUp, ArrowDown, Minus, Activity, Pencil, Tag, X } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -27,7 +27,8 @@ import { supabase } from "@/integrations/supabase/client";
 import type { CampaignAggregate } from "@/types/domain";
 import { RestartCampaignButton, RestartStatusBadge, useRestartFlows } from "./RestartCampaignButton";
 import { AttachHtml5Button } from "./AttachHtml5Button";
-import { CampaignHistoryButton } from "./CampaignHistoryButton";
+// Histórico (com gráfico) baixa à parte: não segura a abertura da dash
+const CampaignHistoryButton = lazy(() => import("./CampaignHistoryButton").then((m) => ({ default: m.CampaignHistoryButton })));
 import { useIsMobile } from "@/hooks/use-mobile";
 import { calculateCampaignEcpm } from "@/lib/campaignEcpm";
 import { useColumnLayout } from "@/hooks/useColumnLayout";
@@ -108,7 +109,8 @@ interface Props {
   isIntraday?: boolean;
 }
 
-export function CampaignsTable({ campaigns, campaignGamMetrics, siteEcpmByAccount, campaignMatchRates, campaignBestMatches, downAccountIds, onPause, onBoost, onRefresh, dateRange, siteId, isIntraday = false }: Props) {
+// memo: só redesenha quando os dados da tabela mudam (não a cada clique em outro lugar da dash)
+export const CampaignsTable = memo(function CampaignsTable({ campaigns, campaignGamMetrics, siteEcpmByAccount, campaignMatchRates, campaignBestMatches, downAccountIds, onPause, onBoost, onRefresh, dateRange, siteId, isIntraday = false }: Props) {
   const [busy, setBusy] = useState<string | null>(null);
   const restartFlows = useRestartFlows();
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -1663,7 +1665,9 @@ export function CampaignsTable({ campaigns, campaignGamMetrics, siteEcpmByAccoun
                       case "act_history":
                         return (
                           <TableCell key={k} style={ws}>
-                            <CampaignHistoryButton campaignId={c.campaign_id} campaignName={c.name} />
+                            <Suspense fallback={<span className="inline-block h-8 w-8" />}>
+                              <CampaignHistoryButton campaignId={c.campaign_id} campaignName={c.name} />
+                            </Suspense>
                           </TableCell>
                         );
                       case "act_restart":
@@ -1804,7 +1808,7 @@ export function CampaignsTable({ campaigns, campaignGamMetrics, siteEcpmByAccoun
     </Dialog>
     </TooltipProvider>
   );
-}
+});
 
 function InlineMoneyEdit({
   label,

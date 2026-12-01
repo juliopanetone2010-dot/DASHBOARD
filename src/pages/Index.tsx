@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   BarChart3, DollarSign, Plus, RefreshCw, TrendingDown,
@@ -17,13 +17,26 @@ import { useDashboardData } from "@/hooks/useDashboardData";
 import { evaluate } from "@/engine/rules";
 import { fmtCurrency, fmtUSD, fmtPercent, fmtBRLShort } from "@/lib/format";
 import { DashboardErrorBoundary } from "@/components/dashboard/DashboardErrorBoundary";
+// Abas que não são a Visão geral: só baixam quando você abre a aba
+const RulesPanel = lazy(() => import("@/components/dashboard/RulesPanel").then((m) => ({ default: m.RulesPanel })));
+const IntegrationsPanel = lazy(() => import("@/components/dashboard/IntegrationsPanel").then((m) => ({ default: m.IntegrationsPanel })));
+const PlacementsTab = lazy(() => import("@/components/dashboard/PlacementsTab").then((m) => ({ default: m.PlacementsTab })));
+const PlacementFunnelTab = lazy(() => import("@/components/dashboard/PlacementFunnelTab").then((m) => ({ default: m.PlacementFunnelTab })));
+const SmartFunnelPanel = lazy(() => import("@/components/dashboard/SmartFunnelPanel").then((m) => ({ default: m.SmartFunnelPanel })));
+const RetentionTab = lazy(() => import("@/components/dashboard/RetentionTab").then((m) => ({ default: m.RetentionTab })));
+const CountriesTab = lazy(() => import("@/components/dashboard/CountriesTab").then((m) => ({ default: m.CountriesTab })));
+const CreativesTab = lazy(() => import("@/components/dashboard/CreativesTab").then((m) => ({ default: m.CreativesTab })));
+const FacebookTab = lazy(() => import("@/components/dashboard/FacebookTab").then((m) => ({ default: m.FacebookTab })));
+const AutomationTab = lazy(() => import("@/components/dashboard/AutomationTab").then((m) => ({ default: m.AutomationTab })));
+const ScaleUnlockTab = lazy(() => import("@/components/dashboard/ScaleUnlockTab").then((m) => ({ default: m.ScaleUnlockTab })));
+const MigrationTab = lazy(() => import("@/components/dashboard/MigrationTab").then((m) => ({ default: m.MigrationTab })));
+const FinancialCalendarTab = lazy(() => import("@/components/dashboard/FinancialCalendarTab").then((m) => ({ default: m.FinancialCalendarTab })));
+const HistoryTab = lazy(() => import("@/components/dashboard/HistoryTab").then((m) => ({ default: m.HistoryTab })));
 import { MetricCard } from "@/components/dashboard/MetricCard";
 import { AlertsPanel } from "@/components/dashboard/AlertsPanel";
 import { CampaignsRanking, PlacementsRanking } from "@/components/dashboard/Rankings";
 import { DinamicaChart } from "@/components/dashboard/DinamicaChart";
 import { CampaignsTable } from "@/components/dashboard/CampaignsTable";
-import { RulesPanel } from "@/components/dashboard/RulesPanel";
-import { IntegrationsPanel } from "@/components/dashboard/IntegrationsPanel";
 import { FilterBar, presetFromRange, DATE_PRESETS, type DashboardFilters, type DatePresetKey } from "@/components/dashboard/FilterBar";
 import { TopBar, ZorviaMark, SitePicker, PeriodPills } from "@/components/dashboard/TopBar";
 import { LastHourStrip, PendingCard, summarizeGam, summarizeAds, adsTraffic, brtHour } from "@/components/dashboard/LastHourStrip";
@@ -33,18 +46,6 @@ import { GlobalSiteSelector } from "@/components/dashboard/GlobalSiteSelector";
 import { FilterProvider, useDashboardFilters } from "@/contexts/FilterContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SegmentTabs } from "@/components/dashboard/SegmentTabs";
-import { PlacementsTab } from "@/components/dashboard/PlacementsTab";
-import { PlacementFunnelTab } from "@/components/dashboard/PlacementFunnelTab";
-import { SmartFunnelPanel } from "@/components/dashboard/SmartFunnelPanel";
-import { RetentionTab } from "@/components/dashboard/RetentionTab";
-import { CountriesTab } from "@/components/dashboard/CountriesTab";
-import { CreativesTab } from "@/components/dashboard/CreativesTab";
-import { FacebookTab } from "@/components/dashboard/FacebookTab";
-import { AutomationTab } from "@/components/dashboard/AutomationTab";
-import { ScaleUnlockTab } from "@/components/dashboard/ScaleUnlockTab";
-import { MigrationTab } from "@/components/dashboard/MigrationTab";
-import { FinancialCalendarTab } from "@/components/dashboard/FinancialCalendarTab";
-import { HistoryTab } from "@/components/dashboard/HistoryTab";
 import { SiteSyncBanner } from "@/components/dashboard/SiteSyncBanner";
 
 import { useAllSitesOnboarding } from "@/hooks/useAllSitesOnboarding";
@@ -54,6 +55,10 @@ import { DEFAULT_REV_SHARE_PCT } from "@/lib/revshare";
 import { SiteRevShareEditor } from "@/components/dashboard/SiteRevShareEditor";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchAllRows } from "@/lib/supabasePagination";
+
+const TabLoading = () => (
+  <div className="flex h-40 items-center justify-center text-sm text-muted-foreground">Carregando…</div>
+);
 
 const Index = () => {
   return (
@@ -945,9 +950,10 @@ const IndexInner = () => {
     await syncDashboardData(filters, { force: true });
   };
 
+  // Trocar período/site/conta já muda a chave das consultas e busca sozinho; NÃO apagar o
+  // cache (antes buscava 2x e perdia os períodos já vistos, que agora voltam na hora).
   const handleFilterChange = (nextFilters: DashboardFilters) => {
     setFilters(nextFilters);
-    void data.refresh();
   };
 
   // Site salvo no navegador que não existe na lista desta conta (outro login, site removido):
@@ -977,6 +983,16 @@ const IndexInner = () => {
     window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
   };
 
+  // Props estáveis para a tabela de campanhas (React.memo): sem isso ela redesenhava tudo a cada clique
+  const downAccountIds = useMemo(
+    () => new Set((data.googleAccounts ?? []).filter((a) => a.status === "suspended" || a.status === "canceled").map((a) => a.id)),
+    [data.googleAccounts],
+  );
+  const tableDateRange = useMemo(() => ({ from: range.from, to: range.to }), [range.from, range.to]);
+  const queueActionRef = useRef<(id: string, a: "pause" | "increase_budget", r: string) => Promise<void>>();
+  const onPauseCampaign = useCallback((id: string) => { void queueActionRef.current?.(id, "pause", "Ação manual"); }, []);
+  const onBoostCampaign = useCallback((id: string) => { void queueActionRef.current?.(id, "increase_budget", "Ação manual"); }, []);
+
   const handleAcknowledge = async (id: string) => {
     await data.acknowledgeAlert(id);
   };
@@ -990,6 +1006,7 @@ const IndexInner = () => {
       description: "Ação registrada como pendente. Execução real entra na próxima fase.",
     });
   };
+  queueActionRef.current = queueAction;
 
   const insertSampleData = async () => {
     await data.insertSampleData();
@@ -1978,15 +1995,11 @@ const IndexInner = () => {
                 siteEcpmByAccount={siteEcpmByAccount}
                 campaignMatchRates={campaignMatchRateQuery.data}
                 campaignBestMatches={campaignBestMatchQuery.data}
-                downAccountIds={new Set(
-                  (data.googleAccounts ?? [])
-                    .filter((a) => a.status === "suspended" || a.status === "canceled")
-                    .map((a) => a.id)
-                )}
-                onPause={(id) => queueAction(id, "pause", "Ação manual")}
-                onBoost={(id) => queueAction(id, "increase_budget", "Ação manual")}
+                downAccountIds={downAccountIds}
+                onPause={onPauseCampaign}
+                onBoost={onBoostCampaign}
                 onRefresh={data.refresh}
-                dateRange={{ from: range.from, to: range.to }}
+                dateRange={tableDateRange}
                 siteId={filters.siteId}
                 isIntraday={false}
               />
@@ -2019,13 +2032,13 @@ const IndexInner = () => {
           </TabsContent>
 
           <TabsContent value="calendar" className="mt-6">
-            <DashboardErrorBoundary tabName="Calendário">
+            <DashboardErrorBoundary tabName="Calendário"><Suspense fallback={<TabLoading />}>
               <FinancialCalendarTab />
-            </DashboardErrorBoundary>
+            </Suspense></DashboardErrorBoundary>
           </TabsContent>
 
           <TabsContent value="integrations" className="mt-6">
-            <DashboardErrorBoundary tabName="Integrações">
+            <DashboardErrorBoundary tabName="Integrações"><Suspense fallback={<TabLoading />}>
               <IntegrationsPanel
                 googleAccounts={data.googleAccounts}
                 gamAccounts={data.gamAccounts}
@@ -2043,78 +2056,78 @@ const IndexInner = () => {
                 onRemoveLink={data.removeLink}
                 onRefresh={data.refresh}
               />
-            </DashboardErrorBoundary>
+            </Suspense></DashboardErrorBoundary>
           </TabsContent>
 
           <TabsContent value="placements" className="mt-6">
-            <DashboardErrorBoundary tabName="Placements">
+            <DashboardErrorBoundary tabName="Placements"><Suspense fallback={<TabLoading />}>
               <PlacementsTab
                 campaigns={data.campaigns}
                 googleAccounts={data.googleAccounts}
                 fxUsdBrl={usdBrl}
               />
-            </DashboardErrorBoundary>
+            </Suspense></DashboardErrorBoundary>
           </TabsContent>
 
           <TabsContent value="funnel" className="mt-6 space-y-6">
-            <DashboardErrorBoundary tabName="Funil">
+            <DashboardErrorBoundary tabName="Funil"><Suspense fallback={<TabLoading />}>
               <SmartFunnelPanel />
               <PlacementFunnelTab fxUsdBrl={usdBrl} />
-            </DashboardErrorBoundary>
+            </Suspense></DashboardErrorBoundary>
           </TabsContent>
 
           <TabsContent value="facebook" className="mt-6">
-            <DashboardErrorBoundary tabName="Facebook">
+            <DashboardErrorBoundary tabName="Facebook"><Suspense fallback={<TabLoading />}>
               <FacebookTab fxUsdBrl={usdBrl} siteId={filters.siteId} />
-            </DashboardErrorBoundary>
+            </Suspense></DashboardErrorBoundary>
           </TabsContent>
 
           <TabsContent value="countries" className="mt-6">
-            <DashboardErrorBoundary tabName="Países">
+            <DashboardErrorBoundary tabName="Países"><Suspense fallback={<TabLoading />}>
               <CountriesTab fxUsdBrl={usdBrl} />
-            </DashboardErrorBoundary>
+            </Suspense></DashboardErrorBoundary>
           </TabsContent>
 
           <TabsContent value="creatives" className="mt-6">
-            <DashboardErrorBoundary tabName="Criativos">
+            <DashboardErrorBoundary tabName="Criativos"><Suspense fallback={<TabLoading />}>
               <CreativesTab fxUsdBrl={usdBrl} />
-            </DashboardErrorBoundary>
+            </Suspense></DashboardErrorBoundary>
           </TabsContent>
 
           <TabsContent value="retention" className="mt-6">
-            <DashboardErrorBoundary tabName="Retenção / Push">
+            <DashboardErrorBoundary tabName="Retenção / Push"><Suspense fallback={<TabLoading />}>
               <RetentionTab campaigns={data.campaigns} />
-            </DashboardErrorBoundary>
+            </Suspense></DashboardErrorBoundary>
           </TabsContent>
 
           <TabsContent value="automation" className="mt-6">
-            <DashboardErrorBoundary tabName="Automação">
+            <DashboardErrorBoundary tabName="Automação"><Suspense fallback={<TabLoading />}>
               <AutomationTab />
-            </DashboardErrorBoundary>
+            </Suspense></DashboardErrorBoundary>
           </TabsContent>
 
           <TabsContent value="scale-unlock" className="mt-6">
-            <DashboardErrorBoundary tabName="Destravar Escala">
+            <DashboardErrorBoundary tabName="Destravar Escala"><Suspense fallback={<TabLoading />}>
               <ScaleUnlockTab />
-            </DashboardErrorBoundary>
+            </Suspense></DashboardErrorBoundary>
           </TabsContent>
 
           <TabsContent value="migration" className="mt-6">
-            <DashboardErrorBoundary tabName="Migração">
+            <DashboardErrorBoundary tabName="Migração"><Suspense fallback={<TabLoading />}>
               <MigrationTab />
-            </DashboardErrorBoundary>
+            </Suspense></DashboardErrorBoundary>
           </TabsContent>
 
           <TabsContent value="rules" className="mt-6">
-            <DashboardErrorBoundary tabName="Regras">
+            <DashboardErrorBoundary tabName="Regras"><Suspense fallback={<TabLoading />}>
               <RulesPanel rules={data.rules} onSave={data.saveRules} />
-            </DashboardErrorBoundary>
+            </Suspense></DashboardErrorBoundary>
           </TabsContent>
 
           <TabsContent value="history" className="mt-6">
-            <DashboardErrorBoundary tabName="Histórico">
+            <DashboardErrorBoundary tabName="Histórico"><Suspense fallback={<TabLoading />}>
               <HistoryTab />
-            </DashboardErrorBoundary>
+            </Suspense></DashboardErrorBoundary>
           </TabsContent>
         </Tabs>
       </main>

@@ -510,8 +510,9 @@ export function useDashboardData(): DashboardData {
     queryKey,
     queryFn: fetchAll,
     enabled: !authLoading,
-    staleTime: 30_000,
-    placeholderData: emptySnapshot(),
+    staleTime: 60_000,
+    // mantém o período anterior na tela enquanto o novo carrega (antes piscava tudo zerado)
+    placeholderData: (prev) => prev ?? emptySnapshot(),
   });
 
   const snap = query.data ?? emptySnapshot();

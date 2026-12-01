@@ -37,6 +37,25 @@ export default defineConfig(({ mode }) => {
       },
     },
     plugins: [react(), mode === "development" && componentTagger()].filter(Boolean),
+    build: {
+      rollupOptions: {
+        output: {
+          // Bibliotecas em arquivos separados: o navegador guarda e só baixa de novo o código da dash
+          // quando ele muda (antes era 1 arquivo de 1,7 MB a cada publicação).
+          manualChunks(id: string) {
+            if (!id.includes("node_modules")) return undefined;
+            if (/[\\/]node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom)[\\/]/.test(id)) return "vendor-react";
+            if (id.includes("recharts") || id.includes("d3-") || id.includes("victory")) return "vendor-charts";
+            if (id.includes("@supabase")) return "vendor-supabase";
+            if (id.includes("@radix-ui")) return "vendor-radix";
+            if (id.includes("@tanstack")) return "vendor-query";
+            if (id.includes("date-fns")) return "vendor-dates";
+            if (id.includes("lucide-react")) return "vendor-icons";
+            return "vendor";
+          },
+        },
+      },
+    },
     define: {
       // Ensure these are always defined regardless of which env-var names the
       // host platform provides.
