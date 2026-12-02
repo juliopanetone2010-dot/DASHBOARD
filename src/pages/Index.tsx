@@ -1326,10 +1326,10 @@ const IndexInner = () => {
                           Object.entries(m ?? {}).reduce((acc, [h, v]) => (Number(h) <= closedTo ? acc + Number(v) : acc), 0);
                         const spendAll = all(roiT.spendByHour);
                         const revAll = toBrl(roiT, all(roiT.revenueByHour)) * selectedNetFactor + gamPending.valueBRL;
-        if (spendAll > 0) return { profit: revAll - spendAll, roi: ((revAll - spendAll) / spendAll) * 100 };
+        if (spendAll > 0) return { spend: spendAll, revenue: revAll, profit: revAll - spendAll, roi: ((revAll - spendAll) / spendAll) * 100 };
       }
       return totals.spend > 0
-        ? { profit: totals.profit + gamPending.valueBRL, roi: ((totals.profit + gamPending.valueBRL) / totals.spend) * 100 }
+        ? { spend: totals.spend, revenue: totals.profit + totals.spend + gamPending.valueBRL, profit: totals.profit + gamPending.valueBRL, roi: ((totals.profit + gamPending.valueBRL) / totals.spend) * 100 }
         : null;
     })();
     const showPending = !!gamPending;
@@ -1789,18 +1789,24 @@ const IndexInner = () => {
                 const money = (st: { has: boolean }, v: number) => (st.has ? fmtBRLShort(v) : "—");
                 const roiDiff = singleDay && day7.has ? totals.roi - day7.roi : null;
                 const hasData = totals.spend > 0 || revenueBrl > 0;
+                // Hoje: o atraso do GAM entra no cálculo (receita que já entrou + estimativa do que falta entrar,
+                // gasto até a última hora fechada), igual ao cartão "Falta entrar no GAM".
+                const adj = hourly.isTodayPreset && hourly.projection && hourly.gamPending ? hourly.projection : null;
+                const hh = (h: number) => `${String(((h % 24) + 24) % 24).padStart(2, "0")}h`;
                 return (
                   <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-5">
                     <ResultHero
                       className="col-span-2"
-                      period={hourly.isTodayPreset ? "Hoje · com atraso" : periodTag}
-                      note={hourly.isTodayPreset && hourly.gamSum.lastFull != null
-                        ? `Receita do GAM até ${String((hourly.gamSum.lastFull + 1) % 24).padStart(2, "0")}h, gasto até agora (o ROI sem atraso está no cartão de cima)`
-                        : null}
-                      roi={totals.roi}
-                      profit={totals.profit}
-                      revenue={revenueBrl}
-                      spend={totals.spend}
+                      period={hourly.isTodayPreset ? (adj ? "Hoje · atraso corrigido" : "Hoje · com atraso") : periodTag}
+                      note={adj
+                        ? `Inclui ≈ ${fmtBRLShort(hourly.gamPending!.valueBRL)} que ainda vai entrar no GAM; gasto até ${hh(brtHour())} (hora atual fora). Sem estimativa: ROI ${totals.roi.toFixed(1).replace(".", ",")}%`
+                        : hourly.isTodayPreset && hourly.gamSum.lastFull != null
+                          ? `Receita do GAM até ${hh(hourly.gamSum.lastFull + 1)}, gasto até agora (o ROI sem atraso está no cartão de cima)`
+                          : null}
+                      roi={adj ? adj.roi : totals.roi}
+                      profit={adj ? adj.profit : totals.profit}
+                      revenue={adj ? adj.revenue : revenueBrl}
+                      spend={adj ? adj.spend : totals.spend}
                       hasData={hasData}
                       tag={roiDiff != null ? `${roiDiff >= 0 ? "▲" : "▼"} ${Math.abs(roiDiff).toFixed(1).replace(".", ",")} p.p. vs média 7d` : `ROAS ${totals.roas.toFixed(2).replace(".", ",")}x`}
                       title={
