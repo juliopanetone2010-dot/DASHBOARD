@@ -159,7 +159,7 @@ async function runSync(body: any, headers: Headers): Promise<Response> {
     const skipViewability = body.skip_viewability ?? false;
     
     // Função helper para verificar orçamento de tempo (deadline de 150s do Deno/Edge)
-    const deadlineAt = Date.now() + 140_000;
+    const deadlineAt = Date.now() + 112_000; // 112s: sobra ~35s pra gravar source_revenue + daily_metrics antes do limite de 150s (zay morria no meio em 02/12)
     const hasBudget = (minimumMs = 5000) => Date.now() + minimumMs < deadlineAt;
 
 
