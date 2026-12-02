@@ -159,7 +159,7 @@ async function runSync(body: any, headers: Headers): Promise<Response> {
     const skipViewability = body.skip_viewability ?? false;
     
     // Função helper para verificar orçamento de tempo (deadline de 150s do Deno/Edge)
-    const deadlineAt = Date.now() + 112_000; // 112s: sobra ~35s pra gravar source_revenue + daily_metrics antes do limite de 150s (zay morria no meio em 02/12)
+    const deadlineAt = Date.now() + 140_000;
     const hasBudget = (minimumMs = 5000) => Date.now() + minimumMs < deadlineAt;
 
 
@@ -338,7 +338,9 @@ async function runSync(body: any, headers: Headers): Promise<Response> {
         if (!testMode && hasBudget(25_000)) {
           try {
             console.log(`[${networkCode}/total_requests] starting persistCampaignTotalRequests (early)`);
-            await persistCampaignTotalRequests({ admin, userId, siteId: networkSites[0]?.id, scope: siteScope, networkCode, accessToken, ranges, debug, deadlineAt, ingestionDivisor: siteCurrency === "BRL" ? (fxRates.usdBrl || 5.15) : 1 });
+            // 02/12: limitado a 45 s — no zay ele comia o tempo e a receita por campanha (UTM → daily_metrics)
+            // estourava os 150 s antes de gravar. A receita vem antes da taxa de correspondência.
+            await persistCampaignTotalRequests({ admin, userId, siteId: networkSites[0]?.id, scope: siteScope, networkCode, accessToken, ranges, debug, deadlineAt: Math.min(deadlineAt, Date.now() + 45_000), ingestionDivisor: siteCurrency === "BRL" ? (fxRates.usdBrl || 5.15) : 1 });
             console.log(`[${networkCode}/total_requests] completed (early)`);
           } catch (e) {
             console.error(`[${networkCode}/total_requests] erro (early)`, e);
