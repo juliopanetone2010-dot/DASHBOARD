@@ -1567,7 +1567,7 @@ const IndexInner = () => {
                     label: `hoje até ${String((adj.cutoff + 1) % 24).padStart(2, "0")}h`,
                     revenue: fmtCurrency(adj.revenue),
                     spend: fmtCurrency(adj.spend),
-                    roi: fmtPercent(adj.roi),
+                    roi: `sem atraso ${fmtPercent(adj.roi)} · com atraso ${fmtPercent(totals.roi)}`,
                     roiValue: adj.roi,
                   };
                 }
