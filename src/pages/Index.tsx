@@ -1811,7 +1811,7 @@ const IndexInner = () => {
                       className="col-span-2"
                       period={hourly.isTodayPreset ? (adj ? `Hoje · sem atraso (0h–${hh(adj.cutoff + 1)})` : "Hoje · com atraso") : periodTag}
                       note={adj
-                        ? `Gasto e receita cortados na mesma hora (última hora cheia do GAM). Quando entrar o resto, a estimativa está no cartão "Falta entrar no GAM".`
+                        ? `Gasto e receita cortados na mesma hora (última hora cheia do GAM). Com atraso (receita até ${hh(adj.cutoff + 1)}, gasto até agora): ROI ${totals.roi.toFixed(1).replace(".", ",")}%${hourly.projection ? ` · quando entrar tudo ≈ ${hourly.projection.roi.toFixed(1).replace(".", ",")}%` : ""}.`
                         : hourly.isTodayPreset && hourly.gamSum.lastFull != null
                           ? `Receita do GAM até ${hh(hourly.gamSum.lastFull + 1)}, gasto até agora (o ROI sem atraso está no cartão de cima)`
                           : null}
