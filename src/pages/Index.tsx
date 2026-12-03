@@ -1559,11 +1559,23 @@ const IndexInner = () => {
               summary={(() => {
                 const p = presetFromRange(filters.fromDate, filters.toDate);
                 const label = p === "today" ? "hoje" : p === "yesterday" ? "ontem" : "no período";
+                // Hoje: topo com o atraso corrigido (igual ao cartão Resultado) e o "sem atraso" entre parênteses.
+                const adj = hourly.isTodayPreset && hourly.projection && hourly.gamPending ? hourly.projection : null;
+                const nd = hourly.isTodayPreset && hourly.noDelay?.state === "ok" ? hourly.noDelay.today.roi : null;
+                if (adj) {
+                  return {
+                    label: "hoje",
+                    revenue: fmtCurrency(adj.revenue),
+                    spend: fmtCurrency(adj.spend),
+                    roi: fmtPercent(adj.roi) + (nd != null ? ` (sem atraso ${fmtPercent(nd)})` : ""),
+                    roiValue: adj.roi,
+                  };
+                }
                 return {
                   label,
                   revenue: fmtCurrency(realGamRevenueNetBrl > 0 ? realGamRevenueNetBrl : totals.profit + totals.spend),
                   spend: fmtCurrency(totals.spend),
-                  roi: fmtPercent(totals.roi),
+                  roi: fmtPercent(totals.roi) + (nd != null ? ` (sem atraso ${fmtPercent(nd)})` : ""),
                   roiValue: totals.roi,
                 };
               })()}
