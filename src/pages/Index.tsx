@@ -1560,14 +1560,14 @@ const IndexInner = () => {
                 const p = presetFromRange(filters.fromDate, filters.toDate);
                 const label = p === "today" ? "hoje" : p === "yesterday" ? "ontem" : "no período";
                 // Hoje: topo com o atraso corrigido (igual ao cartão Resultado) e o "sem atraso" entre parênteses.
-                const adj = hourly.isTodayPreset && hourly.projection && hourly.gamPending ? hourly.projection : null;
-                const nd = hourly.isTodayPreset && hourly.noDelay?.state === "ok" ? hourly.noDelay.today.roi : null;
+                const adj = hourly.isTodayPreset && hourly.noDelay?.state === "ok" ? { ...hourly.noDelay.today, cutoff: hourly.noDelay.cutoff } : null;
+                // Hoje: um número só, o ROI SEM ATRASO (gasto e receita cortados na mesma hora fechada do GAM).
                 if (adj) {
                   return {
-                    label: "hoje",
+                    label: `hoje até ${String((adj.cutoff + 1) % 24).padStart(2, "0")}h`,
                     revenue: fmtCurrency(adj.revenue),
                     spend: fmtCurrency(adj.spend),
-                    roi: fmtPercent(adj.roi) + (nd != null ? ` (sem atraso ${fmtPercent(nd)})` : ""),
+                    roi: fmtPercent(adj.roi),
                     roiValue: adj.roi,
                   };
                 }
@@ -1575,7 +1575,7 @@ const IndexInner = () => {
                   label,
                   revenue: fmtCurrency(realGamRevenueNetBrl > 0 ? realGamRevenueNetBrl : totals.profit + totals.spend),
                   spend: fmtCurrency(totals.spend),
-                  roi: fmtPercent(totals.roi) + (nd != null ? ` (sem atraso ${fmtPercent(nd)})` : ""),
+                  roi: fmtPercent(totals.roi),
                   roiValue: totals.roi,
                 };
               })()}
@@ -1803,15 +1803,15 @@ const IndexInner = () => {
                 const hasData = totals.spend > 0 || revenueBrl > 0;
                 // Hoje: o atraso do GAM entra no cálculo (receita que já entrou + estimativa do que falta entrar,
                 // gasto até a última hora fechada), igual ao cartão "Falta entrar no GAM".
-                const adj = hourly.isTodayPreset && hourly.projection && hourly.gamPending ? hourly.projection : null;
+                const adj = hourly.isTodayPreset && hourly.noDelay?.state === "ok" ? { ...hourly.noDelay.today, cutoff: hourly.noDelay.cutoff } : null;
                 const hh = (h: number) => `${String(((h % 24) + 24) % 24).padStart(2, "0")}h`;
                 return (
                   <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-5">
                     <ResultHero
                       className="col-span-2"
-                      period={hourly.isTodayPreset ? (adj ? "Hoje · atraso corrigido" : "Hoje · com atraso") : periodTag}
+                      period={hourly.isTodayPreset ? (adj ? `Hoje · sem atraso (0h–${hh(adj.cutoff + 1)})` : "Hoje · com atraso") : periodTag}
                       note={adj
-                        ? `Inclui ≈ ${fmtBRLShort(hourly.gamPending!.valueBRL)} que ainda vai entrar no GAM; gasto até ${hh(brtHour())} (hora atual fora). Sem estimativa: ROI ${totals.roi.toFixed(1).replace(".", ",")}%`
+                        ? `Gasto e receita cortados na mesma hora (última hora cheia do GAM). Quando entrar o resto, a estimativa está no cartão "Falta entrar no GAM".`
                         : hourly.isTodayPreset && hourly.gamSum.lastFull != null
                           ? `Receita do GAM até ${hh(hourly.gamSum.lastFull + 1)}, gasto até agora (o ROI sem atraso está no cartão de cima)`
                           : null}
