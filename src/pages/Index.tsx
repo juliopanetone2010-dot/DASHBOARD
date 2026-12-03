@@ -1808,7 +1808,7 @@ const IndexInner = () => {
                       revenue={adj ? adj.revenue : revenueBrl}
                       spend={adj ? adj.spend : totals.spend}
                       hasData={hasData}
-                      tag={roiDiff != null ? `${roiDiff >= 0 ? "▲" : "▼"} ${Math.abs(roiDiff).toFixed(1).replace(".", ",")} p.p. vs média 7d` : `ROAS ${totals.roas.toFixed(2).replace(".", ",")}x`}
+                      tag={roiDiff != null ? `${roiDiff >= 0 ? "▲" : "▼"} ${Math.abs(roiDiff).toFixed(1).replace(".", ",")} p.p. vs média 7d` : `ROAS ${(adj && adj.spend > 0 ? adj.revenue / adj.spend : totals.roas).toFixed(2).replace(".", ",")}x`}
                       title={
                         realGamRevenueNetDisplay > 0
                           ? `GAM líquido (bruto ${fmtRevenue(realGamRevenueGrossDisplay)} −${revSharePctLabel}) · atribuído ${fmtRevenue(attributedRevenueNetDisplay)} (${attributionPct.toFixed(0)}%) · push ${fmtRevenue(extraPushDisplay)} · outras ${fmtRevenue(extraOtherDisplay)}`
