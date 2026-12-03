@@ -1809,18 +1809,18 @@ const IndexInner = () => {
                   <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-5">
                     <ResultHero
                       className="col-span-2"
-                      period={hourly.isTodayPreset ? (adj ? `Hoje · sem atraso (0h–${hh(adj.cutoff + 1)})` : "Hoje · com atraso") : periodTag}
+                      period={hourly.isTodayPreset ? (adj ? `Hoje · com atraso (receita do GAM até ${hh(adj.cutoff + 1)}, gasto até agora)` : "Hoje · com atraso") : periodTag}
                       note={adj
-                        ? `Gasto e receita cortados na mesma hora (última hora cheia do GAM). Com atraso (receita até ${hh(adj.cutoff + 1)}, gasto até agora): ROI ${totals.roi.toFixed(1).replace(".", ",")}%${hourly.projection ? ` · quando entrar tudo ≈ ${hourly.projection.roi.toFixed(1).replace(".", ",")}%` : ""}.`
+                        ? `Sem atraso (gasto e receita até ${hh(adj.cutoff + 1)}): ROI ${adj.roi.toFixed(1).replace(".", ",")}% (cartão verde)${hourly.projection ? ` · quando entrar tudo ≈ ${hourly.projection.roi.toFixed(1).replace(".", ",")}%` : ""}.`
                         : hourly.isTodayPreset && hourly.gamSum.lastFull != null
                           ? `Receita do GAM até ${hh(hourly.gamSum.lastFull + 1)}, gasto até agora (o ROI sem atraso está no cartão de cima)`
                           : null}
-                      roi={adj ? adj.roi : totals.roi}
-                      profit={adj ? adj.profit : totals.profit}
-                      revenue={adj ? adj.revenue : revenueBrl}
-                      spend={adj ? adj.spend : totals.spend}
+                      roi={totals.roi}
+                      profit={totals.profit}
+                      revenue={revenueBrl}
+                      spend={totals.spend}
                       hasData={hasData}
-                      tag={roiDiff != null ? `${roiDiff >= 0 ? "▲" : "▼"} ${Math.abs(roiDiff).toFixed(1).replace(".", ",")} p.p. vs média 7d` : `ROAS ${(adj && adj.spend > 0 ? adj.revenue / adj.spend : totals.roas).toFixed(2).replace(".", ",")}x`}
+                      tag={roiDiff != null ? `${roiDiff >= 0 ? "▲" : "▼"} ${Math.abs(roiDiff).toFixed(1).replace(".", ",")} p.p. vs média 7d` : `ROAS ${totals.roas.toFixed(2).replace(".", ",")}x`}
                       title={
                         realGamRevenueNetDisplay > 0
                           ? `GAM líquido (bruto ${fmtRevenue(realGamRevenueGrossDisplay)} −${revSharePctLabel}) · atribuído ${fmtRevenue(attributedRevenueNetDisplay)} (${attributionPct.toFixed(0)}%) · push ${fmtRevenue(extraPushDisplay)} · outras ${fmtRevenue(extraOtherDisplay)}`
